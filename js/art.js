@@ -536,16 +536,28 @@
 
   /* ---------------- девушка ---------------- */
 
-  function drawArms(ctx, gx, y0, pose, dir, t, dress) {
-    const d = dir >= 0 ? 1 : -1, S = P.skin, D = dress || P.dress;
-    const idleR = () => { px(ctx, gx - 18, 178 + y0, 5, 8, D); px(ctx, gx - 17, 186 + y0, 4, 6, S); };
-    const idleL = () => { px(ctx, gx + 13, 178 + y0, 5, 8, D); px(ctx, gx + 13, 186 + y0, 4, 6, S); };
+  function drawArms(ctx, gx, y0, pose, dir, t, dress, gloves) {
+    const d = dir >= 0 ? 1 : -1, S = gloves ? SKEL.glove : P.skin, D = dress || P.dress;
+    // без перчаток предплечье — кожа, в перчатках (костюм-скелет) — длинный чёрный рукав до кисти
+    const FA = gloves ? D : P.skin, F = gloves ? SKEL.gloveDark : S;
+    // кисть: тыльная сторона S, пальцы F (в перчатке — белая ладонь и тёмные пальцы; без перчаток всё одним цветом)
+    const hand = (x, y, w, h, fingers) => {
+      px(ctx, x, y, w, h, S);
+      if (!gloves) return;
+      if (fingers === 'all') px(ctx, x, y, w, h, F);
+      else if (fingers === 'top') px(ctx, x, y, w, 2, F);
+      else if (fingers === 'right') px(ctx, x + w - 2, y, 2, h, F);
+      else if (fingers === 'left') px(ctx, x, y, 2, h, F);
+      else px(ctx, x, y + h - 2, w, 2, F);
+    };
+    const idleR = () => { px(ctx, gx - 18, 178 + y0, 5, 8, D); hand(gx - 17, 186 + y0, 4, 6, 'bottom'); };
+    const idleL = () => { px(ctx, gx + 13, 178 + y0, 5, 8, D); hand(gx + 13, 186 + y0, 4, 6, 'bottom'); };
     const point = (s) => {
       if (s > 0) {
-        px(ctx, gx + 14, 176 + y0, 6, 5, D); px(ctx, gx + 20, 177 + y0, 6, 4, S); px(ctx, gx + 26, 175 + y0, 4, 5, S);
+        px(ctx, gx + 14, 176 + y0, 6, 5, D); hand(gx + 20, 177 + y0, 6, 4, 'right'); hand(gx + 26, 175 + y0, 4, 5, 'all');
         idleR();
       } else {
-        px(ctx, gx - 20, 176 + y0, 6, 5, D); px(ctx, gx - 26, 177 + y0, 6, 4, S); px(ctx, gx - 30, 175 + y0, 4, 5, S);
+        px(ctx, gx - 20, 176 + y0, 6, 5, D); hand(gx - 26, 177 + y0, 6, 4, 'left'); hand(gx - 30, 175 + y0, 4, 5, 'all');
         idleL();
       }
     };
@@ -553,32 +565,32 @@
       case 'fill': case 'place': case 'reach': case 'pour': case 'sprinkle': case 'stir': case 'pick': case 'carry':
         point(d); break;
       case 'sip':
-        if (d > 0) { px(ctx, gx + 12, 176 + y0, 5, 5, D); px(ctx, gx + 14, 170 + y0, 4, 7, S); px(ctx, gx + 15, 165 + y0, 5, 5, S); idleR(); }
-        else { px(ctx, gx - 17, 176 + y0, 5, 5, D); px(ctx, gx - 18, 170 + y0, 4, 7, S); px(ctx, gx - 20, 165 + y0, 5, 5, S); idleL(); }
+        if (d > 0) { px(ctx, gx + 12, 176 + y0, 5, 5, D); px(ctx, gx + 14, 170 + y0, 4, 7, FA); hand(gx + 15, 165 + y0, 5, 5, 'top'); idleR(); }
+        else { px(ctx, gx - 17, 176 + y0, 5, 5, D); px(ctx, gx - 18, 170 + y0, 4, 7, FA); hand(gx - 20, 165 + y0, 5, 5, 'top'); idleL(); }
         break;
       case 'dance': {
         const up = Math.floor(t * 7) % 2 === 0;
-        const armL = (up) => up ? (px(ctx, gx - 18, 170 + y0, 5, 8, D), px(ctx, gx - 19, 161 + y0, 4, 10, S), px(ctx, gx - 20, 155 + y0, 5, 6, S))
-                                : (px(ctx, gx - 20, 176 + y0, 5, 7, D), px(ctx, gx - 23, 170 + y0, 4, 7, S), px(ctx, gx - 24, 164 + y0, 5, 6, S));
-        const armR = (up) => up ? (px(ctx, gx + 13, 170 + y0, 5, 8, D), px(ctx, gx + 15, 161 + y0, 4, 10, S), px(ctx, gx + 15, 155 + y0, 5, 6, S))
-                                : (px(ctx, gx + 15, 176 + y0, 5, 7, D), px(ctx, gx + 19, 170 + y0, 4, 7, S), px(ctx, gx + 20, 164 + y0, 5, 6, S));
+        const armL = (up) => up ? (px(ctx, gx - 18, 170 + y0, 5, 8, D), px(ctx, gx - 19, 161 + y0, 4, 10, FA), hand(gx - 20, 155 + y0, 5, 6, 'top'))
+                                : (px(ctx, gx - 20, 176 + y0, 5, 7, D), px(ctx, gx - 23, 170 + y0, 4, 7, FA), hand(gx - 24, 164 + y0, 5, 6, 'bottom'));
+        const armR = (up) => up ? (px(ctx, gx + 13, 170 + y0, 5, 8, D), px(ctx, gx + 15, 161 + y0, 4, 10, FA), hand(gx + 15, 155 + y0, 5, 6, 'top'))
+                                : (px(ctx, gx + 15, 176 + y0, 5, 7, D), px(ctx, gx + 19, 170 + y0, 4, 7, FA), hand(gx + 20, 164 + y0, 5, 6, 'bottom'));
         armL(up); armR(!up);
         break;
       }
       case 'blush':
-        px(ctx, gx - 20, 180 + y0, 5, 6, D); px(ctx, gx - 20, 174 + y0, 4, 7, S); px(ctx, gx - 18, 168 + y0, 5, 6, S);
-        px(ctx, gx + 15, 180 + y0, 5, 6, D); px(ctx, gx + 16, 174 + y0, 4, 7, S); px(ctx, gx + 13, 168 + y0, 5, 6, S);
+        px(ctx, gx - 20, 180 + y0, 5, 6, D); px(ctx, gx - 20, 174 + y0, 4, 7, FA); hand(gx - 18, 168 + y0, 5, 6, 'top');
+        px(ctx, gx + 15, 180 + y0, 5, 6, D); px(ctx, gx + 16, 174 + y0, 4, 7, FA); hand(gx + 13, 168 + y0, 5, 6, 'top');
         break;
       case 'pan':
         if (d > 0) {
-          px(ctx, gx + 13, 170 + y0, 5, 8, D); px(ctx, gx + 15, 160 + y0, 4, 11, S); px(ctx, gx + 16, 156 + y0, 5, 5, S);
+          px(ctx, gx + 13, 170 + y0, 5, 8, D); px(ctx, gx + 15, 160 + y0, 4, 11, FA); hand(gx + 16, 156 + y0, 5, 5, 'top');
           px(ctx, gx + 15, 144 + y0, 11, 3, '#5c5c6b'); px(ctx, gx + 16, 144 + y0, 7, 1, '#9a9aab');
           px(ctx, gx + 9, 147 + y0, 23, 7, '#4a4a57'); px(ctx, gx + 9, 147 + y0, 23, 2, '#75758a');
           px(ctx, gx + 12, 149 + y0, 17, 3, '#3a3a45'); px(ctx, gx + 12, 148 + y0, 7, 1, '#a8a8bc');
           px(ctx, gx + 12, 154 + y0, 17, 2, '#2f2f39'); px(ctx, gx + 10, 154 + y0, 2, 2, '#2f2f39'); px(ctx, gx + 29, 154 + y0, 2, 2, '#2f2f39');
           idleR();
         } else {
-          px(ctx, gx - 18, 170 + y0, 5, 8, D); px(ctx, gx - 19, 160 + y0, 4, 11, S); px(ctx, gx - 21, 156 + y0, 5, 5, S);
+          px(ctx, gx - 18, 170 + y0, 5, 8, D); px(ctx, gx - 19, 160 + y0, 4, 11, FA); hand(gx - 21, 156 + y0, 5, 5, 'top');
           px(ctx, gx - 26, 144 + y0, 11, 3, '#5c5c6b'); px(ctx, gx - 23, 144 + y0, 7, 1, '#9a9aab');
           px(ctx, gx - 32, 147 + y0, 23, 7, '#4a4a57'); px(ctx, gx - 32, 147 + y0, 23, 2, '#75758a');
           px(ctx, gx - 29, 149 + y0, 17, 3, '#3a3a45'); px(ctx, gx - 19, 148 + y0, 7, 1, '#a8a8bc');
@@ -711,7 +723,7 @@
     px(ctx, gx + 11 + sway, 188 + y0, 7, 6, HD);
   }
 
-  function drawHairFront(ctx, gx, y0, sway, style, HC, HD, HL, P) {
+  function drawHairFront(ctx, gx, y0, sway, style, HC, HD, HL, P, headband) {
     if (style === 'twin') {
       px(ctx, gx - 15, 135 + y0, 30, 2, HC);
       px(ctx, gx - 17, 137 + y0, 34, 8, HC);
@@ -765,6 +777,20 @@
     px(ctx, gx + 15 + sway, 169 + y0, 4, 6, HD);
     px(ctx, gx - 9, 137 + y0, 11, 2, HL);
     px(ctx, gx + 5, 138 + y0, 5, 1, HL);
+    if (headband) {
+      // кружевная повязка с жемчужинками вместо бантика (костюм-скелет): зубчатый край, лента и тень на волосах
+      const B0 = '#f7f4ff', B1 = '#cbc3df', B2 = '#9f97b6';
+      for (let i = -13; i <= 11; i += 4) px(ctx, gx + i, 133 + y0, 3, 1, B0);
+      px(ctx, gx - 15, 134 + y0, 31, 1, B0);
+      px(ctx, gx - 16, 135 + y0, 33, 1, B0);
+      for (let i = -15; i <= 13; i += 4) { px(ctx, gx + i, 135 + y0, 2, 1, B1); px(ctx, gx + i + 2, 134 + y0, 1, 1, B1); }
+      px(ctx, gx - 17, 136 + y0, 35, 1, B2);
+      px(ctx, gx - 18, 137 + y0, 3, 1, B2); px(ctx, gx + 16, 137 + y0, 3, 1, B2);
+      // ленты, спускающиеся к вискам
+      px(ctx, gx - 19, 137 + y0, 3, 5, B0); px(ctx, gx - 19, 142 + y0, 3, 1, B2);
+      px(ctx, gx + 16, 137 + y0, 3, 5, B0); px(ctx, gx + 16, 142 + y0, 3, 1, B2);
+      return;
+    }
     // бантик
     px(ctx, gx + 11, 134 + y0, 5, 5, P.bow);
     px(ctx, gx + 18, 134 + y0, 5, 5, P.bow);
@@ -799,6 +825,7 @@
     const gx = Math.round(girl.x) + shake;
     const HC = girl.hair || P.hair, HD = girl.hairDark || P.hairDark, HL = girl.hairLight || P.hairLight;
     const IR = girl.eye || P.iris, IRL = girl.eyeLight || P.irisLight, style = girl.hairStyle || 'long';
+    const skel = girl.outfitStyle === 'skeleton';   // костюм-скелет: маска на лице, повязка вместо бантика, перчатки
     const y0 = pose === 'walk' ? ((Math.floor(t * 9) % 2) ? -1 : 0)
              : pose === 'dance' ? ((Math.floor(t * 7) % 2) ? -2 : 0)
              : (pose === 'sip' && react && pk === 'ideal') ? ((Math.floor((pt - SIP_T) * 4.2) % 2) ? -1 : 0)
@@ -818,7 +845,7 @@
     px(ctx, gx - 16, 152 + y0, 2, 5, P.skin); px(ctx, gx + 14, 152 + y0, 2, 5, P.skin);
 
     // причёска (под шлемом не рисуем — всё равно закрыта)
-    if (!girl.helmet) drawHairFront(ctx, gx, y0, sway, style, HC, HD, HL, P);
+    if (!girl.helmet) drawHairFront(ctx, gx, y0, sway, style, HC, HD, HL, P, skel);
 
     // лицо
     const fx = dir * 1 + (react && pk === 'close' ? 1 : 0);   // «хм» — голова чуть склоняется набок
@@ -931,6 +958,28 @@
       px(ctx, gx - 1 + fx, mY, 3, 1, mc);
     }
 
+    // маска на лице (костюм-скелет): закрывает нос и рот; реакция на чай читается по глазам, бровям, румянцу и значкам
+    if (skel && !girl.helmet) {
+      const mx = gx + fx, MM = '#1a1920', MD = '#0d0c12', ML = '#2d2b38', MH = '#403e4f';
+      // силуэт маски: узкая переносица между глазами (eyeY+4..5) и широкие щёки ниже линии глаз (eyeY+6..11), скруглённый подбородок
+      const mrows = [[4, 3], [5, 3], [6, 11], [7, 11], [8, 11], [9, 11], [10, 10], [11, 8], [12, 4]];
+      mrows.forEach(function (r) { px(ctx, mx - r[1], eyeY + r[0], r[1] * 2 + 1, 1, MM); });
+      px(ctx, mx - 3, eyeY + 4, 7, 1, MH);                 // блик на переносице
+      px(ctx, mx - 6, eyeY + 5, 9, 1, ML);
+      px(ctx, mx - 1, eyeY + 6, 2, 3, ML);                 // шов по центру
+      px(ctx, mx - 1, eyeY + 9, 2, 4, MD);
+      px(ctx, mx + 7, eyeY + 6, 4, 5, MD);                 // тень справа
+      px(ctx, mx - 9, eyeY + 7, 2, 2, ML);                 // блик слева
+      px(ctx, mx - 8, eyeY + 10, 17, 1, MD);               // нижняя кромка
+      px(ctx, mx - 11, eyeY + 6, 1, 5, MD); px(ctx, mx + 10, eyeY + 10, 1, 1, MD);
+      // «перебор»: маска тоже слегка зеленеет (рта не видно, но нехорошо)
+      if (react && pk === 'over') {
+        ctx.fillStyle = 'rgba(140,190,100,' + (0.22 + 0.06 * Math.sin(t * 6)).toFixed(3) + ')';
+        ctx.fillRect(mx - 11, eyeY + 6, 23, 6);
+        ctx.fillRect(mx - 3, eyeY + 4, 7, 2);
+      }
+    }
+
     // «хм, не совсем то»: над головой всплывает и покачивается вопросительный знак
     if (react && pk === 'close' && !girl.helmet) {
       const bob = Math.round(Math.sin(t * 3.2) * 1.5);
@@ -953,15 +1002,78 @@
     // шлем 3 уровня (лут из аирдропа) — поверх причёски и лица
     if (girl.helmet) drawHelmet(ctx, gx, y0, girl);
 
-    drawArms(ctx, gx, y0, pose, dir, t, girl.outfitStyle === 'shirt' ? (girl.apron || P.apron) : (girl.dress || P.dress));
+    // рукава: у костюма-скелета — чёрные (цвет костюма) и перчатки; у рубашки с жилетом — цвет жилета; у остальных — цвет платья
+    drawArms(ctx, gx, y0, pose, dir, t, skel ? SKEL.suit : (girl.outfitStyle === 'shirt' ? (girl.apron || P.apron) : (girl.dress || P.dress)), skel);
   }
 
-  // Одежда: стили «платье с фартуком», «сарафан», «худи», «рубашка с жилетом» и 8 цветов.
+  // Костюм-скелет: чёрное боди с белым принтом (грудина, рёбра, позвоночник, таз), маска на лице и перчатки.
+  // Цвет костюма всегда чёрно-белый (цвет одежды из настроек на него не влияет).
+  const SKEL = {
+    suit: '#17161d', light: '#272533', dark: '#0d0c12', deep: '#08070c',
+    bone: '#f3f0e9', boneShade: '#c7c1b6', boneLight: '#ffffff',
+    glove: '#f3f1f7', gloveDark: '#1c1a23',
+    tights: '#221c21', tightsDot: '#3d3239', boot: '#121116', bootLight: '#2e2c38', lace: '#d9d4e0',
+  };
+
+  function drawSkeletonSuit(ctx, X, Y) {
+    const SU = SKEL.suit, SL = SKEL.light, SD = SKEL.dark, SDD = SKEL.deep;
+    const B = SKEL.bone, BS = SKEL.boneShade, BL = SKEL.boneLight;
+    // шея и ворот-стойка
+    px(ctx, X - 4, 164 + Y, 8, 3, P.skin);
+    px(ctx, X - 4, 166 + Y, 8, 1, P.skinShade);
+    // силуэт: покатые плечи с рукавами-реглан, узкая талия, бёдра (ниже стойки скрыто, но рисуем целиком)
+    const rows = [[167, 6], [168, 9], [169, 12], [170, 14],
+      [171, 16], [172, 16], [173, 16], [174, 16], [175, 16], [176, 16], [177, 16],
+      [178, 13], [179, 13], [180, 13], [181, 13], [182, 13], [183, 13], [184, 13], [185, 13], [186, 12],
+      [187, 11], [188, 11], [189, 12], [190, 13], [191, 14], [192, 14], [193, 14], [194, 14], [195, 14], [196, 14], [197, 14], [198, 14], [199, 14], [200, 14]];
+    rows.forEach(function (r) {
+      const y = r[0], h = r[1];
+      px(ctx, X - h, y + Y, h * 2 + 1, 1, SU);
+      if (y === 167) px(ctx, X - h, y + Y, h * 2 + 1, 1, SL);                 // ворот
+      if (h >= 13 && y >= 172) px(ctx, X + h - 3, y + Y, 4, 1, SD);           // тень по правому боку
+      if (y >= 172 && y <= 173) px(ctx, X - h + 1, y + Y, 4, 1, SL);          // блик на левом плече
+      if (y >= 178 && y <= 186) px(ctx, X - h, y + Y, 1, 1, SL);              // тонкий блик по левому боку
+    });
+    px(ctx, X - 15, 170 + Y, 5, 1, SL); px(ctx, X - 16, 171 + Y, 3, 2, SL);
+    px(ctx, X + 13, 174 + Y, 1, 4, '#1f1d29');                               // шов рукава справа
+    px(ctx, X - 9, 186 + Y, 19, 1, SD); px(ctx, X - 10, 188 + Y, 20, 1, SDD); // тень под грудью и на талии
+
+    // --- принт: кости ---
+    const b = function (x, y, w, h, c) { px(ctx, X + x, y + Y, w, h, c || B); };
+    const bp = function (x, y, w, h, c) { b(x, y, w, h, c); b(-x - w + 1, y, w, h, c); };  // симметричная пара
+    // грудина
+    b(-1, 172, 1, 12, BL); b(0, 172, 1, 12, B);
+    // четыре пары рёбер: от грудины в стороны, кончики загибаются (верхние вверх, нижние вниз)
+    bp(-3, 174, 2, 1); bp(-8, 175, 6, 1); bp(-9, 174, 2, 1); bp(-8, 175, 2, 1, BS);
+    bp(-3, 177, 2, 1); bp(-9, 178, 8, 1); bp(-10, 179, 2, 1);
+    bp(-3, 180, 2, 1); bp(-9, 181, 8, 1); bp(-10, 182, 2, 1);
+    bp(-3, 183, 2, 1); bp(-8, 184, 7, 1); bp(-9, 185, 2, 1, BS);
+    // позвоночник: позвонки чередуются по ширине
+    const vert = [[186, 2], [187, 1], [188, 2], [189, 1], [190, 2], [191, 1]];
+    vert.forEach(function (v) { b(-v[1], v[0], v[1] * 2 + 1, 1, B); if (v[1] === 2) b(-1, v[0], 1, 1, BL); });
+    // таз: «крылья» с двумя отверстиями (нижняя часть уходит за стойку)
+    bp(-6, 189, 4, 1); bp(-7, 190, 5, 1); bp(-9, 191, 6, 1);
+    bp(-10, 192, 3, 1); bp(-5, 192, 4, 1);
+    bp(-11, 193, 3, 1); bp(-6, 193, 5, 1);
+    b(-1, 192, 1, 3, BS);
+
+    // ноги: тёмные колготки в сеточку и чёрные ботинки на шнуровке (в игре скрыты стойкой, рисуем для полноты образа)
+    for (let i = 0; i < 2; i++) {
+      const lx = X + (i ? 3 : -11);
+      px(ctx, lx, 200 + Y, 8, 15, SKEL.tights);
+      for (let yy = 202; yy < 214; yy += 3) for (let xx = 0; xx < 8; xx += 3) px(ctx, lx + xx + ((yy / 3) % 2 ? 1 : 0), yy + Y, 1, 1, SKEL.tightsDot);
+      px(ctx, lx - 1, 215 + Y, 10, 22, SKEL.boot); px(ctx, lx - 1, 215 + Y, 10, 1, SKEL.bootLight);
+      for (let k = 0; k < 4; k++) px(ctx, lx + 3, 219 + k * 4 + Y, 3, 1, SKEL.lace);
+    }
+  }
+
+  // Одежда: стили «платье с фартуком», «сарафан», «худи», «рубашка с жилетом», «костюм-скелет» и 8 цветов.
   // Видна только верхняя часть (ниже стойка), поэтому различия — в вырезе, воротнике, поясе, кармане и жилете.
   function drawOutfit(ctx, gx, y0, girl) {
     const style = girl.outfitStyle || 'dress';
     const DR = girl.dress || P.dress, DS = girl.dressShade || P.dressShade;
     const AP = girl.apron || P.apron, AS = girl.apronShade || P.apronShade, X = gx, Y = y0;
+    if (style === 'skeleton') { drawSkeletonSuit(ctx, X, Y); return; }
     // основа — платье
     px(ctx, X - 12, 170 + Y, 24, 8, DR);
     px(ctx, X - 15, 177 + Y, 30, 40, DR);
@@ -1968,6 +2080,7 @@
   const OUTFIT_STYLES = [
     { key: 'dress', name: 'Платье с фартуком' }, { key: 'sundress', name: 'Сарафан' },
     { key: 'hoodie', name: 'Худи' }, { key: 'shirt', name: 'Рубашка с жилетом' },
+    { key: 'skeleton', name: 'Костюм-скелет' },
   ];
   const EYE_COLORS = {
     violet: { name: 'Фиалка', base: '#5b4bb8', light: '#8a7be0', dark: '#3d3185' },

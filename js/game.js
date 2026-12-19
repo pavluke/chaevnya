@@ -1918,6 +1918,13 @@
     $('hairStyle').value = prefs.hairStyle;
     if ($('outfitStyle')) $('outfitStyle').value = prefs.outfitStyle;
     document.querySelectorAll('#outfitColors .sw').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-key') === prefs.outfitColor); });
+    // у костюма-скелета свой чёрно-белый цвет: палитра одежды не действует, показываем подсказку и приглушаем кружки
+    if ($('outfitColors')) {
+      const skelOn = prefs.outfitStyle === 'skeleton';
+      $('outfitColors').style.opacity = skelOn ? '0.45' : '';
+      $('outfitColors').style.pointerEvents = skelOn ? 'none' : '';
+    }
+    if ($('outfitHint')) $('outfitHint').classList.toggle('hidden', prefs.outfitStyle !== 'skeleton');
     document.querySelectorAll('#hairColors .sw').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-key') === prefs.hairColor); });
     document.querySelectorAll('#eyeColors .sw').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-key') === prefs.eyeColor); });
     document.querySelectorAll('#neonColors .sw').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-key') === prefs.neonColor); });
@@ -1964,7 +1971,12 @@
     });
   });
   $('hairStyle').addEventListener('change', function (e) { prefs.hairStyle = e.target.value; sanitizePrefs(); savePrefs(); applySkin(); syncPrefsUI(); });
-  $('outfitStyle').addEventListener('change', function (e) { prefs.outfitStyle = e.target.value; sanitizePrefs(); savePrefs(); applySkin(); syncPrefsUI(); });
+  $('outfitStyle').addEventListener('change', function (e) {
+    prefs.outfitStyle = e.target.value;
+    // «Костюм-скелет» — готовый образ как на референсе: длинные белые волосы (потом причёску и цвет можно менять свободно)
+    if (prefs.outfitStyle === 'skeleton') { prefs.hairStyle = 'long'; prefs.hairColor = 'snow'; }
+    sanitizePrefs(); savePrefs(); applySkin(); syncPrefsUI();
+  });
   function onSwatch(id, key) {
     $(id).addEventListener('click', function (e) {
       const b = e.target && e.target.closest ? e.target.closest('.sw') : null; if (!b) return;
