@@ -1,0 +1,14 @@
+# служебный мусор
+.DS_Store
+Thumbs.db
+*.log
+
+# зависимости и локальные кэши инструментов
+node_modules/
+.wrangler/
+.dev.vars
+.env
+.env.*
+
+# локальная сборка для деплоя
+dist/
