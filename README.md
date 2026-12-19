@@ -24,11 +24,21 @@
 - Звук (тихие «дзынь», свисток чайника и фанфары) идёт через OBS-источник; если не нужен — сними галочку «Звук» в настройках.
 - Если OBS-источник открыт давно и что-то подвисло — просто обнови источник (правый клик → «Обновить»).
 
-## Хостинг и деплой (Cloudflare Pages + GitHub Actions)
+## Хостинг и деплой (Cloudflare Pages + GitHub Pages)
 
-Сайт статический, поэтому его можно держать на бесплатном **Cloudflare Pages** и обновлять автоматически при каждом
-пуше в `main`: workflow [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) собирает в `dist` только нужное
-для игры (`index.html`, `styles.css`, `js/`, `assets/` — без README, docs и `.github`) и заливает на Pages.
+Сайт статический и живёт сразу на двух бесплатных хостингах, оба обновляются автоматически при каждом пуше в `main`:
+
+- **GitHub Pages** — [https://pavluke.github.io/chaevnya/](https://pavluke.github.io/chaevnya/) (workflow
+  [`.github/workflows/pages.yml`](.github/workflows/pages.yml)). Работает без токенов; репозиторий публичный, потому что
+  GitHub Pages на бесплатном тарифе доступен только для публичных репозиториев. Все пути в игре относительные, поэтому
+  сайт нормально живёт в подпапке `/chaevnya/`.
+- **Cloudflare Pages** — [https://chaevnya.pages.dev](https://chaevnya.pages.dev) (workflow
+  [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml), нужны секреты `CLOUDFLARE_API_TOKEN` и
+  `CLOUDFLARE_ACCOUNT_ID`). У `*.pages.dev` бывает, что российские провайдеры режут DNS (через VPN/DoH открывается);
+  в этом случае выручает зеркало на GitHub Pages или свой домен в Cloudflare Pages.
+
+Оба workflow собирают в `dist` только нужное для игры (`index.html`, `styles.css`, `js/`, `assets/` — без README, docs
+и `.github`). В OBS можно указывать любой из адресов (настройки у каждого адреса свои, хранятся в браузере источника).
 
 **Один раз настроить**
 
