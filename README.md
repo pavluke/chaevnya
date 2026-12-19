@@ -40,8 +40,8 @@
    - `CLOUDFLARE_API_TOKEN` — токен из Cloudflare Dashboard → My Profile → API Tokens → Create Token → шаблон
      **Edit Cloudflare Workers** (или свой с правом `Cloudflare Pages: Edit`);
    - `CLOUDFLARE_ACCOUNT_ID` — ID аккаунта (в правой колонке обзора Cloudflare или в адресной строке панели).
-4. Сделать любой пуш в `main` (или Actions → Deploy to Cloudflare Pages → Run workflow) — сайт появится на
-   `https://chaevnya.pages.dev`.
+4. Сделать любой пуш в `main` (или Actions → Deploy to Cloudflare Pages → Run workflow) — сайт обновится на
+   `https://chaevnya.pages.dev` (проект `chaevnya` уже создан, сайт живёт по этому адресу).
 
 **Как обновлять**
 
