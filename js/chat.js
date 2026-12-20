@@ -1,4 +1,4 @@
-/* Чтение чата Twitch (анонимный IRC через WebSocket) + данные для демо-чата */
+/* Чтение чатов Twitch (анонимный IRC через WebSocket), YouTube Live и Kick + данные для демо-чата */
 (function () {
   'use strict';
 
@@ -228,11 +228,440 @@
     }
   }
 
+  /* ---------- прокси для YouTube (Cloudflare Pages / Worker) ---------- */
+  // Страница с GitHub Pages не может напрямую обратиться к YouTube из-за CORS, поэтому
+  // запросы идут через маленький прокси (worker/index.js). Основной адрес — тот же сайт
+  // на Cloudflare Pages, запасной — отдельный Worker; свой адрес можно задать через ?proxy=…
+  const DEFAULT_PROXY_BASES = [
+    'https://chaevnya.pages.dev/api',
+    'https://chaevnya-chat.dpvlnk.workers.dev',
+  ];
+  let proxyBases = DEFAULT_PROXY_BASES.slice();
+  function setProxyBases(list) {
+    const out = [];
+    (Array.isArray(list) ? list : []).concat(DEFAULT_PROXY_BASES).forEach(function (b) {
+      const s = String(b || '').trim().replace(/\/+$/, '');
+      if (s && out.indexOf(s) < 0) out.push(s);
+    });
+    proxyBases = out;
+  }
+  function fetchTimeout(url, opt, ms) {
+    return new Promise(function (resolve, reject) {
+      let done = false;
+      const ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+      const timer = setTimeout(function () {
+        if (done) return;
+        done = true;
+        if (ctrl) { try { ctrl.abort(); } catch (e) { /* ignore */ } }
+        reject(new Error('timeout'));
+      }, ms);
+      const o = Object.assign({}, opt || {});
+      if (ctrl) o.signal = ctrl.signal;
+      fetch(url, o).then(function (res) {
+        if (done) return;
+        done = true; clearTimeout(timer); resolve(res);
+      }, function (err) {
+        if (done) return;
+        done = true; clearTimeout(timer); reject(err);
+      });
+    });
+  }
+  function proxyJson(path, opt) {
+    let i = 0, lastErr = null;
+    function attempt() {
+      if (i >= proxyBases.length) return Promise.reject(lastErr || new Error('Сервер для чата YouTube недоступен'));
+      const base = proxyBases[i++];
+      return fetchTimeout(base + path, opt, 12000).then(function (res) {
+        return res.text().then(function (txt) {
+          let data = null;
+          try { data = JSON.parse(txt); } catch (e) { data = null; }
+          if (!res.ok) {
+            const msg = (data && data.error) || ('Ошибка сервера (' + res.status + ')');
+            const err = new Error(msg);
+            // понятные ошибки (канал/трансляция не найдены и т.п.) не прячем за перебором зеркал
+            if (res.status >= 400 && res.status < 500 && res.status !== 429) { err.final = true; throw err; }
+            lastErr = err;
+            return attempt();
+          }
+          if (!data) { lastErr = new Error('Сервер вернул не JSON'); return attempt(); }
+          return data;
+        });
+      }, function () {
+        lastErr = new Error('Сервер для чата YouTube недоступен. Проверь интернет');
+        return attempt();
+      });
+    }
+    return attempt();
+  }
+
+  /* ---------- YouTube Live (без ключей: прокси находит трансляцию и отдаёт чат) ---------- */
+  class YouTubeChat {
+    constructor(handlers) {
+      this.onMessage = handlers.onMessage || function () {};
+      this.onStatus = handlers.onStatus || function () {};
+      this.onActivity = handlers.onActivity || function () {};
+      this.status = 'disconnected';
+      this.manualClose = false;
+      this.input = '';
+      this.runId = 0;
+      this.timer = null;
+      this.retry = 0;
+      this.videoId = ''; this.title = ''; this.channelName = '';
+      this.key = ''; this.clientVersion = ''; this.continuation = '';
+      this.seen = new Set(); this.seenOrder = [];
+      this.pollMs = 5000;
+      this.msgCount = 0; this.lastMsgAt = 0; this.connectedAt = 0;
+    }
+
+    _setStatus(status, info) {
+      this.status = status;
+      this.onStatus(status, info || '');
+    }
+    _clearTimer() { if (this.timer) { clearTimeout(this.timer); this.timer = null; } }
+    _schedule(run, ms) {
+      this._clearTimer();
+      const self = this;
+      this.timer = setTimeout(function () {
+        self.timer = null;
+        if (run !== self.runId || self.manualClose) return;
+        self._poll(run);
+      }, Math.max(200, ms));
+    }
+    _fail(run, msg) {
+      if (run !== this.runId || this.manualClose) return;
+      this._clearTimer();
+      this.manualClose = true;
+      this._setStatus('error', msg || 'Ошибка чата YouTube');
+    }
+    _remember(id) {
+      if (!id) return;
+      if (this.seen.has(id)) return;
+      this.seen.add(id); this.seenOrder.push(id);
+      if (this.seenOrder.length > 3000) {
+        for (let i = 0; i < 1500; i++) this.seen.delete(this.seenOrder[i]);
+        this.seenOrder = this.seenOrder.slice(1500);
+      }
+    }
+    _connectedInfo() { return 'YouTube: ' + (this.title || this.channelName || this.videoId || 'эфир'); }
+
+    connect(input) {
+      const raw = String(input == null ? '' : input).trim().slice(0, 200);
+      if (!raw) { this._setStatus('error', 'Вставь ссылку на трансляцию YouTube или @ник канала'); return false; }
+      this.disconnect(true);
+      this.manualClose = false;
+      this.input = raw;
+      this.retry = 0;
+      const run = ++this.runId;
+      this._open(run);
+      return true;
+    }
+
+    _open(run) {
+      const self = this;
+      this._setStatus('connecting', 'Ищу трансляцию на YouTube…');
+      proxyJson('/yt/resolve?input=' + encodeURIComponent(this.input), { method: 'GET', cache: 'no-store' }).then(function (j) {
+        if (run !== self.runId || self.manualClose) return;
+        if (!j || !j.live || !j.chat || !j.chat.continuation) {
+          self._fail(run, (j && j.error) || 'Живая трансляция на YouTube не найдена');
+          return;
+        }
+        self.videoId = j.videoId || '';
+        self.title = j.title || '';
+        self.channelName = j.channel || '';
+        self.key = j.chat.key; self.clientVersion = j.chat.clientVersion; self.continuation = j.chat.continuation;
+        self.seen = new Set(); self.seenOrder = [];
+        self.msgCount = 0; self.lastMsgAt = 0;
+        self._setStatus('connecting', 'Подключаюсь к чату YouTube…');
+        self._firstPoll(run);
+      }).catch(function (err) {
+        if (run !== self.runId || self.manualClose) return;
+        self._fail(run, (err && err.message) || 'Не удалось найти трансляцию на YouTube');
+      });
+    }
+
+    _post(run) {
+      return proxyJson('/yt/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key: this.key, clientVersion: this.clientVersion, continuation: this.continuation }),
+      });
+    }
+
+    // Первая порция — это история чата до подключения: запоминаем её id, но в игру не отправляем
+    _firstPoll(run) {
+      const self = this;
+      this._post(run).then(function (j) {
+        if (run !== self.runId || self.manualClose) return;
+        const msgs = (j && j.messages) || [];
+        for (const m of msgs) if (m && m.id) self._remember(m.id);
+        if (!j || j.ended || !j.continuation) {
+          self._fail(run, (j && j.error) || 'Трансляция на YouTube уже завершилась');
+          return;
+        }
+        self.continuation = j.continuation;
+        self.pollMs = Math.min(5000, Math.max(1500, Number(j.timeoutMs) || 5000));
+        self.retry = 0; self.connectedAt = Date.now();
+        self._setStatus('connected', self._connectedInfo());
+        self._schedule(run, self.pollMs);
+      }).catch(function (err) {
+        if (run !== self.runId || self.manualClose) return;
+        self._fail(run, (err && err.message) || 'Не удалось подключиться к чату YouTube');
+      });
+    }
+
+    _poll(run) {
+      const self = this;
+      this._post(run).then(function (j) {
+        if (run !== self.runId || self.manualClose) return;
+        const msgs = (j && j.messages) || [];
+        for (const m of msgs) {
+          if (!m || !m.text || !m.id) continue;
+          if (self.seen.has(m.id)) continue;
+          self._remember(m.id);
+          const nick = String(m.author || 'зритель').slice(0, 40);
+          const uid = String(m.channelId || nick).toLowerCase();
+          self.msgCount++; self.lastMsgAt = Date.now();
+          self.onActivity(self.msgCount);
+          self.onMessage({
+            login: 'yt:' + uid,
+            display: nick,
+            color: fallbackColor(m.channelId || nick),
+            text: String(m.text).slice(0, 500),
+            id: m.id,
+          });
+        }
+        if (j && j.ended) { self._fail(run, j.error || 'Трансляция на YouTube завершилась'); return; }
+        if (j && j.continuation) self.continuation = j.continuation;
+        self.pollMs = Math.min(5000, Math.max(1500, Number(j && j.timeoutMs) || 5000));
+        self.retry = 0;
+        if (self.status !== 'connected') { self.connectedAt = Date.now(); self._setStatus('connected', self._connectedInfo()); }
+        self._schedule(run, self.pollMs);
+      }).catch(function (err) {
+        if (run !== self.runId || self.manualClose) return;
+        self.retry++;
+        if (self.retry > 6) { self._fail(run, 'Связь с чатом YouTube потеряна'); return; }
+        self._setStatus('connecting', 'Связь с чатом YouTube потеряна, переподключаюсь…');
+        self._schedule(run, Math.min(2000 * self.retry, 8000));
+      });
+    }
+
+    disconnect(silent) {
+      this.manualClose = true;
+      this._clearTimer();
+      this.runId++;
+      this.seen = new Set(); this.seenOrder = [];
+      this.continuation = ''; this.msgCount = 0; this.lastMsgAt = 0;
+      if (!silent) this._setStatus('disconnected', '');
+    }
+  }
+
+  /* ---------- Kick (без ключей: канал и последние сообщения читаются напрямую) ---------- */
+  function cleanKick(v) {
+    return String(v == null ? '' : v).trim().toLowerCase()
+      .replace(/^https?:\/\/(www\.|m\.)?kick\.com\//, '')
+      .replace(/^(www\.|m\.)?kick\.com\//, '')
+      .replace(/[?#].*$/, '')
+      .split('/')[0]
+      .replace(/^@/, '');
+  }
+  function kickText(content) {
+    return String(content == null ? '' : content)
+      .replace(/\[emote:\d+:([^\]]+)\]/g, ':$1:')
+      .replace(/[\u0000-\u001f]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  class KickChat {
+    constructor(handlers) {
+      this.onMessage = handlers.onMessage || function () {};
+      this.onStatus = handlers.onStatus || function () {};
+      this.onActivity = handlers.onActivity || function () {};
+      this.status = 'disconnected';
+      this.manualClose = false;
+      this.slug = '';
+      this.channelId = 0;
+      this.live = false;
+      this.title = '';
+      this.runId = 0;
+      this.timer = null;
+      this.retry = 0;
+      this.pollMs = 3000;
+      this.seen = new Set(); this.seenOrder = [];
+      this.msgCount = 0; this.lastMsgAt = 0; this.connectedAt = 0;
+    }
+
+    _setStatus(status, info) {
+      this.status = status;
+      this.onStatus(status, info || '');
+    }
+    _clearTimer() { if (this.timer) { clearTimeout(this.timer); this.timer = null; } }
+    _schedule(run, ms) {
+      this._clearTimer();
+      const self = this;
+      this.timer = setTimeout(function () {
+        self.timer = null;
+        if (run !== self.runId || self.manualClose) return;
+        self._poll(run);
+      }, Math.max(200, ms));
+    }
+    _fail(run, msg) {
+      if (run !== this.runId || this.manualClose) return;
+      this._clearTimer();
+      this.manualClose = true;
+      this._setStatus('error', msg || 'Ошибка чата Kick');
+    }
+    _remember(id) {
+      if (!id || this.seen.has(id)) return;
+      this.seen.add(id); this.seenOrder.push(id);
+      if (this.seenOrder.length > 3000) {
+        for (let i = 0; i < 1500; i++) this.seen.delete(this.seenOrder[i]);
+        this.seenOrder = this.seenOrder.slice(1500);
+      }
+    }
+    _connectedInfo() { return 'Kick: ' + this.slug + (this.live ? '' : ' (не в эфире)'); }
+
+    connect(channel) {
+      const slug = cleanKick(channel);
+      if (!slug || !/^[a-z0-9_][a-z0-9_-]{1,29}$/.test(slug)) {
+        this._setStatus('error', 'Ник канала Kick — латиница, цифры, «_» и «-», от 2 до 30 символов');
+        return false;
+      }
+      this.disconnect(true);
+      this.manualClose = false;
+      this.slug = slug;
+      this.retry = 0;
+      const run = ++this.runId;
+      this._open(run);
+      return true;
+    }
+
+    _open(run) {
+      const self = this;
+      this._setStatus('connecting', 'Ищу канал Kick «' + this.slug + '»…');
+      fetchTimeout('https://kick.com/api/v2/channels/' + encodeURIComponent(this.slug), {
+        headers: { 'Accept': 'application/json' }, cache: 'no-store',
+      }, 12000).then(function (res) {
+        if (run !== self.runId || self.manualClose) return null;
+        if (res.status === 404) { const e = new Error('Канал Kick «' + self.slug + '» не найден'); e.final = true; throw e; }
+        if (!res.ok) throw new Error('Kick ответил ' + res.status);
+        return res.json();
+      }).then(function (j) {
+        if (!j || run !== self.runId || self.manualClose) return;
+        if (!j.id) { self._fail(run, 'Не удалось получить данные канала Kick'); return; }
+        self.channelId = j.id;
+        const ls = j.livestream;
+        self.live = !!(ls && ls.is_live);
+        self.title = (ls && (ls.session_title || ls.title)) || '';
+        self.seen = new Set(); self.seenOrder = [];
+        self.msgCount = 0; self.lastMsgAt = 0;
+        self._setStatus('connecting', 'Подключаюсь к чату Kick «' + self.slug + '»…');
+        self._firstPoll(run);
+      }).catch(function (err) {
+        if (run !== self.runId || self.manualClose) return;
+        self._fail(run, (err && err.message) || 'Не удалось подключиться к Kick');
+      });
+    }
+
+    _getMessages(run) {
+      const self = this;
+      return fetchTimeout('https://kick.com/api/v2/channels/' + this.channelId + '/messages', {
+        headers: { 'Accept': 'application/json' }, cache: 'no-store',
+      }, 12000).then(function (res) {
+        if (run !== self.runId) return null;
+        if (!res.ok) throw new Error('Kick ответил ' + res.status);
+        return res.json();
+      });
+    }
+
+    _list(j) { return (j && j.data && Array.isArray(j.data.messages)) ? j.data.messages : []; }
+
+    // Первая порция — история до подключения: запоминаем id и не показываем её в игре
+    _firstPoll(run) {
+      const self = this;
+      this._getMessages(run).then(function (j) {
+        if (run !== self.runId || self.manualClose) return;
+        for (const m of self._list(j)) if (m && m.id) self._remember(String(m.id));
+        self.retry = 0; self.connectedAt = Date.now();
+        self._setStatus('connected', self._connectedInfo());
+        self._schedule(run, self.pollMs);
+      }).catch(function () {
+        if (run !== self.runId || self.manualClose) return;
+        self.retry++;
+        if (self.retry > 5) { self._fail(run, 'Не удалось прочитать чат Kick «' + self.slug + '»'); return; }
+        self._setStatus('connecting', 'Жду ответа от чата Kick…');
+        self.timer = setTimeout(function () {
+          self.timer = null;
+          if (run !== self.runId || self.manualClose) return;
+          self._firstPoll(run);
+        }, Math.min(1500 * self.retry, 6000));
+      });
+    }
+
+    _poll(run) {
+      const self = this;
+      this._getMessages(run).then(function (j) {
+        if (run !== self.runId || self.manualClose) return;
+        const list = self._list(j);
+        const fresh = [];
+        for (const m of list) {
+          if (!m || !m.id) continue;
+          const id = String(m.id);
+          if (self.seen.has(id)) continue;
+          self._remember(id);
+          const text = kickText(m.content);
+          if (!text) continue;
+          fresh.push({ m: m, id: id, text: text });
+        }
+        // в ответе новые сообщения идут первыми — отправляем их в хронологическом порядке
+        for (let k = fresh.length - 1; k >= 0; k--) {
+          const m = fresh[k].m;
+          const sender = m.sender || {};
+          const login = String(sender.slug || sender.username || 'зритель').toLowerCase();
+          const nick = String(sender.username || sender.slug || 'зритель').slice(0, 40);
+          const c = sender.identity && /^#[0-9a-fA-F]{6}$/.test(sender.identity.color || '') ? sender.identity.color : fallbackColor(login);
+          self.msgCount++; self.lastMsgAt = Date.now();
+          self.onActivity(self.msgCount);
+          self.onMessage({
+            login: 'kick:' + login,
+            display: nick,
+            color: c,
+            text: fresh[k].text.slice(0, 500),
+            id: fresh[k].id,
+          });
+        }
+        self.retry = 0;
+        if (self.status !== 'connected') { self.connectedAt = Date.now(); self._setStatus('connected', self._connectedInfo()); }
+        self._schedule(run, self.pollMs);
+      }).catch(function () {
+        if (run !== self.runId || self.manualClose) return;
+        self.retry++;
+        if (self.retry > 6) { self._fail(run, 'Связь с чатом Kick потеряна'); return; }
+        self._setStatus('connecting', 'Связь с чатом Kick потеряна, переподключаюсь…');
+        self._schedule(run, Math.min(2000 * self.retry, 8000));
+      });
+    }
+
+    disconnect(silent) {
+      this.manualClose = true;
+      this._clearTimer();
+      this.runId++;
+      this.seen = new Set(); this.seenOrder = [];
+      this.channelId = 0; this.msgCount = 0; this.lastMsgAt = 0;
+      if (!silent) this._setStatus('disconnected', '');
+    }
+  }
+
   window.ChatKit = {
     TwitchChat: TwitchChat,
+    YouTubeChat: YouTubeChat,
+    KickChat: KickChat,
     DEMO_USERS: DEMO_USERS,
     DEMO_CHATTER: DEMO_CHATTER,
     fallbackColor: fallbackColor,
     cleanChannel: cleanChannel,
+    cleanKick: cleanKick,
+    setProxyBases: setProxyBases,
+    DEFAULT_PROXY_BASES: DEFAULT_PROXY_BASES,
   };
 })();

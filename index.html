@@ -49,19 +49,52 @@
 
         <div class="set-col">
           <div class="set-card">
-            <div class="set-sec">Канал Twitch</div>
-            <div class="set-btns">
-              <input id="channelInput" type="text" placeholder="ник канала" autocomplete="off" spellcheck="false" maxlength="30">
-              <button id="connectBtn" class="btn">Подключить</button>
-              <button id="disconnectBtn" class="btn ghost">Откл.</button>
+            <div class="set-sec">Чаты стрима</div>
+
+            <div class="chat-src">
+              <div class="chat-src-head"><span class="chat-tag tw">Twitch</span></div>
+              <div class="set-btns">
+                <input id="channelInput" type="text" placeholder="ник канала на Twitch" autocomplete="off" spellcheck="false" maxlength="30">
+                <button id="connectBtn" class="btn">Вкл</button>
+                <button id="disconnectBtn" class="btn ghost">Откл.</button>
+              </div>
+              <div id="connStatus" class="set-status">Демо-режим</div>
             </div>
-            <div id="connStatus" class="set-status">Демо-режим</div>
+
+            <div class="chat-src">
+              <div class="chat-src-head"><span class="chat-tag yt">YouTube</span></div>
+              <div class="set-btns">
+                <input id="ytInput" type="text" placeholder="ссылка на эфир или @ник" autocomplete="off" spellcheck="false" maxlength="200">
+                <button id="ytConnectBtn" class="btn">Вкл</button>
+                <button id="ytDisconnectBtn" class="btn ghost">Откл.</button>
+              </div>
+              <div id="ytStatus" class="set-status">Не подключено</div>
+            </div>
+
+            <div class="chat-src">
+              <div class="chat-src-head"><span class="chat-tag kick">Kick</span></div>
+              <div class="set-btns">
+                <input id="kickInput" type="text" placeholder="ник канала на Kick" autocomplete="off" spellcheck="false" maxlength="80">
+                <button id="kickConnectBtn" class="btn">Вкл</button>
+                <button id="kickDisconnectBtn" class="btn ghost">Откл.</button>
+              </div>
+              <div id="kickStatus" class="set-status">Не подключено</div>
+            </div>
+
             <div class="set-checks">
               <label class="set-check"><input id="demoCheck" type="checkbox"> Демо-чат</label>
               <label class="set-check"><input id="soundCheck" type="checkbox"> Звук</label>
               <label class="set-check"><input id="feedCheck" type="checkbox"> Лента чата</label>
             </div>
-            <div class="set-hint">Неоновая вывеска на стене: <b class="neon-prev" id="neonPreview">Чаёвня</b> — это ник канала (пока он не введён, горит название кафе). Когда в чате пишут — вывеска вспыхивает и пускает пузырьки.</div>
+            <div class="set-hint">Можно включить несколько чатов сразу — сообщения из Twitch, YouTube и Kick попадают в игру вместе, у каждого чата своя строка состояния. <b>Twitch</b> — ник канала или ссылка на канал. <b>YouTube</b> — ссылка на свою трансляцию (watch, live, youtu.be) или @ник канала: найдётся текущий прямой эфир; вход и ключи не нужны, чат читает небольшой прокси сайта. <b>Kick</b> — ник канала или ссылка kick.com/ник; новые сообщения подтягиваются раз в несколько секунд. Когда хотя бы один чат подключён, демо-чат выключается сам; если связь потеряна и других чатов нет — демо-боты возвращаются.</div>
+          </div>
+
+          <div class="set-card">
+            <div class="set-sec">Неоновая вывеска</div>
+            <div class="set-btns">
+              <input id="neonTitleInput" type="text" placeholder="Чаёвня" autocomplete="off" spellcheck="false" maxlength="24">
+            </div>
+            <div class="set-hint">Заголовок на неоновой вывеске на стене — отдельно от ников каналов. Что впишешь, то и горит (до 24 символов; пусто — «Чаёвня»): <b class="neon-prev" id="neonPreview">Чаёвня</b>. Когда в чате пишут — вывеска вспыхивает и пускает пузырьки.</div>
             <div class="set-line">Цвет вывески
               <span class="swatches" id="neonColors"></span>
             </div>

@@ -285,6 +285,13 @@ body { font-family: 'Pixelify Sans', 'Courier New', monospace; }
 .set-status { color: #ffd166; margin: 3px 0 0; min-height: 10px; font-size: 7.5px; }
 .set-status.ok { color: #8fe0a8; }
 .set-status.err { color: #ff9a9a; }
+.chat-src { margin: 0 0 5px; }
+.chat-src + .chat-src { border-top: 1px dashed #3d2c5e; padding-top: 4px; }
+.chat-src-head { display: flex; align-items: center; gap: 4px; margin: 0 0 2px; }
+.chat-tag { display: inline-block; font-size: 7px; font-weight: 700; letter-spacing: 0.4px; padding: 1px 4px; border-radius: 2px; border: 1px solid; line-height: 1.15; }
+.chat-tag.tw { color: #d9c2ff; border-color: #8b5fd6; background: #2c1c48; }
+.chat-tag.yt { color: #ffc2c2; border-color: #c94a4a; background: #3d1a24; }
+.chat-tag.kick { color: #c9ffb0; border-color: #4fa83a; background: #1d331c; }
 .set-hint { color: #9385b3; margin-top: 4px; line-height: 1.35; font-size: 7px; }
 .set-hint b { color: #c9b8e8; font-weight: 700; }
 .neon-prev { color: #ffe1ee; font-weight: 700; text-shadow: 0 0 3px #ff4f9a, 0 0 7px #ff2f8a; }
