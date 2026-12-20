@@ -138,6 +138,11 @@ body { font-family: 'Pixelify Sans', 'Courier New', monospace; }
 #chatFeed .fl.sys { color: #ffb3d1; }
 #chatFeed .fl .t { color: #e8dcc8; }
 #chatFeed .fl b { text-shadow: 0 1px 0 rgba(0, 0, 0, 0.7); }
+/* метка платформы перед ником: откуда прилетело сообщение */
+#chatFeed .fl .src { display: inline-block; font-size: 6px; line-height: 8px; font-weight: 700; letter-spacing: 0.2px; padding: 0 2px; margin-right: 3px; border: 1px solid; border-radius: 1px; vertical-align: 1px; white-space: nowrap; }
+#chatFeed .fl .src.twitch { color: #d9c2ff; border-color: #8b5fd6; background: #2c1c48; }
+#chatFeed .fl .src.yt { color: #ffc2c2; border-color: #c94a4a; background: #3d1a24; }
+#chatFeed .fl .src.kick { color: #c9ffb0; border-color: #4fa83a; background: #1d331c; }
 /* команды из чата подсвечены чуть-чуть: тонкая полоска слева и лёгкая подложка.
    Прошедшая команда — золотая с зелёной галочкой, не прошедшая — приглушённо-красная с крестиком. */
 #chatFeed .fl.cmd { padding: 1px 10px 1px 4px; border-radius: 1px; }

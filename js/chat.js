@@ -224,7 +224,7 @@
       this.msgCount++;
       this.lastMsgAt = Date.now();
       this.onActivity(this.msgCount);
-      this.onMessage({ login: login, display: display, color: color, text: text, id: tags.id || '' });
+      this.onMessage({ login: login, display: display, color: color, text: text, id: tags.id || '', platform: 'twitch' });
     }
   }
 
@@ -428,6 +428,7 @@
             color: fallbackColor(m.channelId || nick),
             text: String(m.text).slice(0, 500),
             id: m.id,
+            platform: 'yt',
           });
         }
         if (j && j.ended) { self._fail(run, j.error || 'Трансляция на YouTube завершилась'); return; }
@@ -628,6 +629,7 @@
             color: c,
             text: fresh[k].text.slice(0, 500),
             id: fresh[k].id,
+            platform: 'kick',
           });
         }
         self.retry = 0;

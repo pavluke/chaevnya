@@ -592,14 +592,16 @@
     if (opts.showAll) chatPulseAt = now;   // настоящее сообщение из чата Twitch или демо-болталка
     const raw = String(text == null ? '' : text).trim().replace(/\s+/g, ' ');
     if (!raw) return;
+    // откуда прилетело сообщение: twitch / yt / kick (у демо-ботов и поля теста метки нет)
+    const src = opts.test ? '' : (opts.src || '');
     if (raw[0] !== '!') {
-      if (opts.showAll) addFeed({ kind: 'chat', nick: user.display, color: user.color, text: raw });
+      if (opts.showAll) addFeed({ kind: 'chat', nick: user.display, color: user.color, text: raw, src: src });
       return;
     }
     // подсвечиваем в ленте только настоящие команды из чата; команды из поля «Тест команды» (ник «ты»)
     // идут как обычные сообщения — без золотой полоски, чтобы не путать их с чатом.
     // status: pending → ok (прошла) / fail (не прошла: неизвестная команда, подсказка-отказ, антиспам).
-    const entry = { kind: opts.test ? 'test' : 'cmd', nick: user.display, color: user.color, text: raw, status: 'pending' };
+    const entry = { kind: opts.test ? 'test' : 'cmd', nick: user.display, color: user.color, text: raw, status: 'pending', src: src };
     addFeed(entry);
     curCmd = entry;
     const first = raw.slice(1).split(' ')[0].toLowerCase().replace(/[.,!?;:)\]]+$/g, '');
@@ -1745,6 +1747,7 @@
     boardCard.innerHTML = html;
   }
 
+  const SRC_TAGS = { twitch: 'Twitch', yt: 'YouTube', kick: 'Kick' };
   function updateFeed() {
     if (!ui.feedDirty) return;
     ui.feedDirty = false;
@@ -1753,7 +1756,9 @@
       // у команд (из чата и из поля теста) справа значок: зелёная галочка — прошла, красный крестик — нет
       const mark = e.status === 'ok' ? '<span class="mark ok">✓</span>' : e.status === 'fail' ? '<span class="mark fail">✗</span>' : '';
       const cls = e.kind + (e.status && e.kind !== 'chat' ? ' ' + e.status : '');
-      return '<div class="fl ' + cls + '"><b style="color:' + esc(nickColor(e.color)) + '">' + esc(e.nick) + '</b>: <span class="t">' + fmt(e.text) + '</span>' + mark + '</div>';
+      // метка платформы, откуда пришло сообщение (Twitch / YouTube / Kick), — та же расцветка, что в настройках
+      const srcHtml = SRC_TAGS[e.src] ? '<span class="src ' + e.src + '">' + SRC_TAGS[e.src] + '</span>' : '';
+      return '<div class="fl ' + cls + '">' + srcHtml + '<b style="color:' + esc(nickColor(e.color)) + '">' + esc(e.nick) + '</b>: <span class="t">' + fmt(e.text) + '</span>' + mark + '</div>';
     }).join('');
   }
 
@@ -1833,7 +1838,7 @@
   ChatKit.setProxyBases(chatProxyBases());
 
   function deliverChat(msg) {
-    onChat({ login: msg.login, display: msg.display, color: msg.color }, msg.text, { showAll: true });
+    onChat({ login: msg.login, display: msg.display, color: msg.color }, msg.text, { showAll: true, src: msg.platform || '' });
   }
 
   const twitch = new ChatKit.TwitchChat({
