@@ -81,12 +81,22 @@
               <div id="kickStatus" class="set-status">Не подключено</div>
             </div>
 
+            <div class="chat-src">
+              <div class="chat-src-head"><span class="chat-tag vk">VK</span></div>
+              <div class="set-btns">
+                <input id="vkInput" type="text" placeholder="ник канала VK Видео Live или ссылка" autocomplete="off" spellcheck="false" maxlength="200">
+                <button id="vkConnectBtn" class="btn">Вкл</button>
+                <button id="vkDisconnectBtn" class="btn ghost">Откл.</button>
+              </div>
+              <div id="vkStatus" class="set-status">Не подключено</div>
+            </div>
+
             <div class="set-checks">
               <label class="set-check"><input id="demoCheck" type="checkbox"> Демо-чат</label>
               <label class="set-check"><input id="soundCheck" type="checkbox"> Звук</label>
               <label class="set-check"><input id="feedCheck" type="checkbox"> Лента чата</label>
             </div>
-            <div class="set-hint">Можно включить несколько чатов сразу — сообщения из Twitch, YouTube и Kick попадают в игру вместе, у каждого чата своя строка состояния. <b>Twitch</b> — ник канала или ссылка на канал. <b>YouTube</b> — ссылка на свою трансляцию (watch, live, youtu.be) или @ник канала: найдётся текущий прямой эфир; вход и ключи не нужны, чат читает небольшой прокси сайта. <b>Kick</b> — ник канала или ссылка kick.com/ник; новые сообщения подтягиваются раз в несколько секунд. Когда хотя бы один чат подключён, демо-чат выключается сам; если связь потеряна и других чатов нет — демо-боты возвращаются.</div>
+            <div class="set-hint">Можно включить несколько чатов сразу — сообщения из Twitch, YouTube, Kick и VK Видео Live попадают в игру вместе, у каждого чата своя строка состояния. <b>Twitch</b> — ник канала или ссылка на канал. <b>YouTube</b> — ссылка на свою трансляцию (watch, live, youtu.be) или @ник канала: найдётся текущий прямой эфир; вход и ключи не нужны, чат читает небольшой прокси сайта. <b>Kick</b> — ник канала или ссылка kick.com/ник; новые сообщения подтягиваются раз в несколько секунд. <b>VK</b> — ник канала VK Видео Live (vkvideo.ru, live.vkvideo.ru, vkplay.live) или ссылка на канал; вход и ключи тоже не нужны, чат читает прокси сайта. Когда хотя бы один чат подключён, демо-чат выключается сам; если связь потеряна и других чатов нет — демо-боты возвращаются.</div>
           </div>
 
           <div class="set-card">

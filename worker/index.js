@@ -1,7 +1,8 @@
-/* «Чаёвня» — маленький прокси для чтения чата YouTube Live.
+/* «Чаёвня» — маленький прокси для чтения чатов YouTube Live и VK Видео Live.
  *
  * Зачем он нужен: браузер не пускает страницу с GitHub Pages / Cloudflare Pages
- * к служебным адресам YouTube (youtube.com/youtubei) из-за CORS. Этот код
+ * к служебным адресам YouTube (youtube.com/youtubei) и VK Видео Live
+ * (api.live.vkvideo.ru) из-за CORS. Этот код
  * работает как _worker.js на Cloudflare Pages (https://chaevnya.pages.dev/api/...)
  * и как обычный Worker; он проксирует ровно несколько нужных адресов — только
  * чтение чата, без авторизации зрителей — и отдаёт ответы с CORS-заголовком.
@@ -11,6 +12,8 @@
  *   GET  /health
  *   GET  /yt/resolve?input=...                  — найти трансляцию YouTube и токен чата
  *   POST /yt/chat  {key, clientVersion, continuation} — очередная порция сообщений чата
+ *   GET  /vk/resolve?input=...                  — проверить канал VK Видео Live (ник или ссылка)
+ *   GET  /vk/chat?channel=...                   — последние сообщения чата канала VK
  */
 
 const CORS = {
@@ -280,12 +283,147 @@ async function ytChat(request) {
   return json({ messages: messages, ended: ended, continuation: next ? next.continuation : null, timeoutMs: next ? next.timeoutMs : 0 });
 }
 
+/* ---------- VK Видео Live (vkvideo.ru / live.vkvideo.ru, раньше VK Play Live) ---------- */
+// Публичный чат канала читается без входа и ключей:
+//   GET https://api.live.vkvideo.ru/v8/channel/{ник}                         — ник, статус эфира
+//   GET https://api.live.vkvideo.ru/v1/blog/{ник}                           — есть ли чат
+//   GET https://api.live.vkvideo.ru/v1/blog/{ник}/public_video_stream/chat  — последние сообщения
+// CORS у VK разрешён только для live.vkvideo.ru, поэтому браузер ходит через этот прокси.
+const VK_API = 'https://api.live.vkvideo.ru';
+const VK_HEADERS = {
+  'User-Agent': UA,
+  'Accept': 'application/json',
+  'Accept-Language': 'ru-RU,ru;q=0.9,en;q=0.8',
+  'Origin': 'https://live.vkvideo.ru',
+  'Referer': 'https://live.vkvideo.ru/',
+};
+function cleanVkInput(raw) {
+  const s = String(raw == null ? '' : raw).trim()
+    .replace(/^https?:\/\/(www\.|m\.)?(live\.vkvideo\.ru|vkplay\.live|vkvideo\.ru|vk\.com)\//i, '')
+    .replace(/^(www\.|m\.)?(live\.vkvideo\.ru|vkplay\.live|vkvideo\.ru)\//i, '')
+    .replace(/[?#].*$/, '')
+    .split('/')[0]
+    .replace(/^@/, '')
+    .trim().toLowerCase();
+  return /^[a-z0-9_.-]{3,60}$/.test(s) ? s : '';
+}
+function vkDecodeContent(c) {
+  if (typeof c !== 'string') return '';
+  const s = c.trim();
+  if (!s) return '';
+  if (s[0] === '[') {
+    try {
+      const a = JSON.parse(s);
+      if (Array.isArray(a) && typeof a[0] === 'string') return a[0];
+    } catch (e) { /* не JSON — отдадим как есть */ }
+  }
+  return c;
+}
+// Сообщение VK приходит как массив кусочков: text / smile / mention / link.
+// Текст внутри text завёрнут в JSON-строку вида ["привет","unstyled",[]].
+function vkMessageText(parts) {
+  if (!Array.isArray(parts)) return '';
+  let out = '';
+  // смайлы, упоминания и ссылки отделяем пробелами от соседнего текста
+  function add(s) { if (s) out += ' ' + s + ' '; }
+  for (const p of parts) {
+    if (!p || typeof p !== 'object') continue;
+    const t = p.type;
+    if (t === 'smile') {
+      if (p.name) add(':' + String(p.name).replace(/[:\s]/g, '') + ':');
+    } else if (t === 'mention') {
+      const n = p.displayName || p.nick || p.name;
+      if (n) add('@' + n);
+    } else if (t === 'link') {
+      const u = vkDecodeContent(p.content) || p.url || '';
+      if (u) add(u);
+    } else {
+      const s = vkDecodeContent(p.content);
+      if (s) out += s;
+    }
+  }
+  return out.replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim()
+    .replace(/ ([.,!?;)])/g, '$1');
+}
+function vkNotFound(slug) {
+  return fail('Канал VK «' + slug + '» не найден — проверь ссылку или ник', 404);
+}
+
+async function vkResolve(url) {
+  const raw = url.searchParams.get('input') || '';
+  const slug = cleanVkInput(raw);
+  if (!slug) return fail('Впиши ник канала VK Видео Live или ссылку live.vkvideo.ru/ник', 400);
+  let r;
+  try {
+    r = await fetch(VK_API + '/v8/channel/' + encodeURIComponent(slug), { headers: VK_HEADERS });
+  } catch (e) {
+    return fail('Не удалось связаться с VK Видео Live: ' + (e && e.message || e), 502);
+  }
+  if (r.status === 404 || r.status === 400) return vkNotFound(slug);
+  if (!r.ok) return fail('VK Видео Live ответил ' + r.status, 502);
+  let data;
+  try { data = await r.json(); } catch (e) { return fail('VK Видео Live вернул не JSON', 502); }
+  const ch = data && data.data && data.data.channel;
+  if (!ch || !ch.id) return vkNotFound(slug);
+  // У v8 нет признака «есть ли чат» — уточняем в v1/blog; если не получилось, считаем, что чат есть
+  let hasChat = true;
+  try {
+    const r2 = await fetch(VK_API + '/v1/blog/' + encodeURIComponent(slug), { headers: VK_HEADERS });
+    if (r2.ok) {
+      const b = await r2.json();
+      if (b && b.hasChat === false) hasChat = false;
+    }
+  } catch (e) { /* ignore */ }
+  return json({
+    channel: slug,
+    nick: String(ch.nick || slug),
+    url: ch.url || slug,
+    live: ch.channelStatus === 'online',
+    hasChat: hasChat,
+  });
+}
+
+async function vkChat(url) {
+  const slug = cleanVkInput(url.searchParams.get('channel') || '');
+  if (!slug) return fail('Не указан канал VK', 400);
+  const limit = Math.max(5, Math.min(100, Math.round(Number(url.searchParams.get('limit')) || 50)));
+  let r;
+  try {
+    r = await fetch(VK_API + '/v1/blog/' + encodeURIComponent(slug) + '/public_video_stream/chat?limit=' + limit, { headers: VK_HEADERS });
+  } catch (e) {
+    return fail('Не удалось связаться с VK Видео Live: ' + (e && e.message || e), 502);
+  }
+  if (r.status === 404 || r.status === 400) return vkNotFound(slug);
+  if (!r.ok) return fail('VK Видео Live ответил ' + r.status, 502);
+  let data;
+  try { data = await r.json(); } catch (e) { return fail('VK Видео Live вернул не JSON', 502); }
+  const list = Array.isArray(data && data.data) ? data.data : [];
+  const messages = [];
+  for (const m of list) {
+    if (!m || m.id == null) continue;
+    if (m.isDeleted || m.isPrivate) continue;
+    const a = m.author || {};
+    const text = vkMessageText(m.data);
+    if (!text) continue;
+    messages.push({
+      id: String(m.id),
+      nick: String(a.nick || a.displayName || a.name || 'зритель').slice(0, 60),
+      text: text.slice(0, 500),
+      ts: Number(m.createdAt) || 0,
+    });
+  }
+  // сообщения идут от новых к старым — клиент сам развернёт новые в хронологическом порядке
+  return json({ channel: slug, messages: messages });
+}
+
 async function handleApi(request, url) {
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
   try {
     if (url.pathname === '/health') return json({ ok: true, service: 'chaevnya-chat' });
     if (url.pathname === '/yt/resolve') return await ytResolve(url);
     if (url.pathname === '/yt/chat') return await ytChat(request);
+    if (url.pathname === '/vk/resolve') return await vkResolve(url);
+    if (url.pathname === '/vk/chat') return await vkChat(url);
     return fail('Не найдено', 404);
   } catch (e) {
     return fail('Ошибка прокси: ' + (e && e.message || e), 502);

@@ -143,6 +143,7 @@ body { font-family: 'Pixelify Sans', 'Courier New', monospace; }
 #chatFeed .fl .src.twitch { color: #d9c2ff; border-color: #8b5fd6; background: #2c1c48; }
 #chatFeed .fl .src.yt { color: #ffc2c2; border-color: #c94a4a; background: #3d1a24; }
 #chatFeed .fl .src.kick { color: #c9ffb0; border-color: #4fa83a; background: #1d331c; }
+#chatFeed .fl .src.vk { color: #c2dcff; border-color: #3b7bd6; background: #16284a; }
 /* команды из чата подсвечены чуть-чуть: тонкая полоска слева и лёгкая подложка.
    Прошедшая команда — золотая с зелёной галочкой, не прошедшая — приглушённо-красная с крестиком. */
 #chatFeed .fl.cmd { padding: 1px 10px 1px 4px; border-radius: 1px; }
@@ -297,6 +298,7 @@ body { font-family: 'Pixelify Sans', 'Courier New', monospace; }
 .chat-tag.tw { color: #d9c2ff; border-color: #8b5fd6; background: #2c1c48; }
 .chat-tag.yt { color: #ffc2c2; border-color: #c94a4a; background: #3d1a24; }
 .chat-tag.kick { color: #c9ffb0; border-color: #4fa83a; background: #1d331c; }
+.chat-tag.vk { color: #c2dcff; border-color: #3b7bd6; background: #16284a; }
 .set-hint { color: #9385b3; margin-top: 4px; line-height: 1.35; font-size: 7px; }
 .set-hint b { color: #c9b8e8; font-weight: 700; }
 .neon-prev { color: #ffe1ee; font-weight: 700; text-shadow: 0 0 3px #ff4f9a, 0 0 7px #ff2f8a; }

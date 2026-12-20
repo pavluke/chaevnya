@@ -82,7 +82,7 @@
 
   // Настройки сохраняются в localStorage (ключ chaevnya.prefs). Таблица игроков не сохраняется.
   const DEFAULTS = {
-    channel: '', ytChannel: '', kickChannel: '', neonTitle: '', chatProxy: '',
+    channel: '', ytChannel: '', kickChannel: '', vkChannel: '', neonTitle: '', chatProxy: '',
     girlName: 'Тяпа', demo: true, sound: true, feed: true,
     boilSec: 90, brewSec: 55, presentSec: 9,
     zoneMode: 'wall', zoneSec: 240,
@@ -110,6 +110,7 @@
   if (params.has('channel')) prefs.channel = params.get('channel');
   if (params.has('yt')) prefs.ytChannel = params.get('yt');
   if (params.has('kick')) prefs.kickChannel = params.get('kick');
+  if (params.has('vk')) prefs.vkChannel = params.get('vk');
   if (params.has('neon')) prefs.neonTitle = params.get('neon');
   if (params.has('proxy')) prefs.chatProxy = params.get('proxy');
   if (params.has('demo')) prefs.demo = !/^(0|false|off)$/i.test(params.get('demo'));
@@ -143,6 +144,7 @@
     prefs.channel = String(prefs.channel == null ? '' : prefs.channel).trim().slice(0, 30);
     prefs.ytChannel = String(prefs.ytChannel == null ? '' : prefs.ytChannel).trim().slice(0, 200);
     prefs.kickChannel = String(prefs.kickChannel == null ? '' : prefs.kickChannel).trim().slice(0, 80);
+    prefs.vkChannel = String(prefs.vkChannel == null ? '' : prefs.vkChannel).trim().slice(0, 200);
     // заголовок неоновой вывески — отдельная настройка (раньше на вывеске горел ник канала Twitch)
     prefs.neonTitle = String(prefs.neonTitle == null ? '' : prefs.neonTitle).replace(/\s+/g, ' ').trim().slice(0, 24);
     prefs.chatProxy = String(prefs.chatProxy == null ? '' : prefs.chatProxy).trim().slice(0, 200);
@@ -1747,7 +1749,7 @@
     boardCard.innerHTML = html;
   }
 
-  const SRC_TAGS = { twitch: 'Twitch', yt: 'YouTube', kick: 'Kick' };
+  const SRC_TAGS = { twitch: 'Twitch', yt: 'YouTube', kick: 'Kick', vk: 'VK' };
   function updateFeed() {
     if (!ui.feedDirty) return;
     ui.feedDirty = false;
@@ -1756,7 +1758,7 @@
       // у команд (из чата и из поля теста) справа значок: зелёная галочка — прошла, красный крестик — нет
       const mark = e.status === 'ok' ? '<span class="mark ok">✓</span>' : e.status === 'fail' ? '<span class="mark fail">✗</span>' : '';
       const cls = e.kind + (e.status && e.kind !== 'chat' ? ' ' + e.status : '');
-      // метка платформы, откуда пришло сообщение (Twitch / YouTube / Kick), — та же расцветка, что в настройках
+      // метка платформы, откуда пришло сообщение (Twitch / YouTube / Kick / VK), — та же расцветка, что в настройках
       const srcHtml = SRC_TAGS[e.src] ? '<span class="src ' + e.src + '">' + SRC_TAGS[e.src] + '</span>' : '';
       return '<div class="fl ' + cls + '">' + srcHtml + '<b style="color:' + esc(nickColor(e.color)) + '">' + esc(e.nick) + '</b>: <span class="t">' + fmt(e.text) + '</span>' + mark + '</div>';
     }).join('');
@@ -1826,7 +1828,7 @@
     el.style.animation = '';
   }
 
-  /* ---------- чаты стрима (Twitch / YouTube / Kick) и настройки ---------- */
+  /* ---------- чаты стрима (Twitch / YouTube / Kick / VK) и настройки ---------- */
   let neonName = prefs.neonTitle;               // заголовок неоновой вывески (обновляется при вводе)
   function neonText() { return neonName || 'Чаёвня'; }
   function setNeonName(v) {
@@ -1853,14 +1855,19 @@
     onMessage: function (msg) { deliverChat(msg); },
     onStatus: function (status, info) { setConnStatus('kick', status, info); },
   });
+  const vk = new ChatKit.VKChat({
+    onMessage: function (msg) { deliverChat(msg); },
+    onStatus: function (status, info) { setConnStatus('vk', status, info); },
+  });
   const chatState = {
     twitch: { status: 'disconnected', info: '' },
     yt: { status: 'disconnected', info: '' },
     kick: { status: 'disconnected', info: '' },
+    vk: { status: 'disconnected', info: '' },
   };
-  const CHAT_STATUS_EL = { twitch: 'connStatus', yt: 'ytStatus', kick: 'kickStatus' };
+  const CHAT_STATUS_EL = { twitch: 'connStatus', yt: 'ytStatus', kick: 'kickStatus', vk: 'vkStatus' };
   function anyChatConnected() {
-    return chatState.twitch.status === 'connected' || chatState.yt.status === 'connected' || chatState.kick.status === 'connected';
+    return chatState.twitch.status === 'connected' || chatState.yt.status === 'connected' || chatState.kick.status === 'connected' || chatState.vk.status === 'connected';
   }
   function refreshDemoFromChats() {
     // хотя бы один чат подключён — демо-боты выключаются; если все отвалились с ошибкой — демо возвращается
@@ -1868,7 +1875,7 @@
       if (prefs.demo) { prefs.demo = false; $('demoCheck').checked = false; savePrefs(); }
       return;
     }
-    const failed = chatState.twitch.status === 'error' || chatState.yt.status === 'error' || chatState.kick.status === 'error';
+    const failed = chatState.twitch.status === 'error' || chatState.yt.status === 'error' || chatState.kick.status === 'error' || chatState.vk.status === 'error';
     if (failed && !prefs.demo) {
       prefs.demo = true; $('demoCheck').checked = true; savePrefs();
       demo.nextAt = Math.min(demo.nextAt, now + 0.5);
@@ -1882,10 +1889,12 @@
       cls = 'set-status ok';
       if (key === 'twitch') text = 'Подключено к #' + twitch.channel;
       else if (key === 'yt') text = info || ('YouTube: ' + (youtube.title || youtube.videoId || 'эфир'));
+      else if (key === 'vk') text = info || vk._connectedInfo();
       else text = info || ('Kick: ' + kick.slug + (kick.live ? '' : ' (не в эфире)'));
     } else if (st === 'connecting') {
       if (key === 'twitch') text = 'Подключаюсь к #' + twitch.channel + '…';
       else if (key === 'yt') text = info || 'Подключаюсь к YouTube…';
+      else if (key === 'vk') text = info || 'Подключаюсь к VK…';
       else text = info || 'Подключаюсь к Kick…';
     } else if (st === 'error') {
       cls = 'set-status err';
@@ -1899,7 +1908,7 @@
   function setConnStatus(key, status, info) {
     chatState[key] = { status: status, info: info || '' };
     refreshDemoFromChats();
-    renderChatStatus('twitch'); renderChatStatus('yt'); renderChatStatus('kick');
+    renderChatStatus('twitch'); renderChatStatus('yt'); renderChatStatus('kick'); renderChatStatus('vk');
   }
 
   function doConnect() {
@@ -1925,6 +1934,18 @@
     sanitizePrefs(); savePrefs(); ensureAudio();
     if (!raw) { setConnStatus('kick', 'error', 'Впиши ник канала Kick, например xqc'); return; }
     kick.connect(raw);
+  }
+  function doConnectVk() {
+    const raw = $('vkInput').value.trim();
+    const slug = ChatKit.cleanVk(raw);
+    if (slug && /^[a-z0-9_.-]{3,60}$/.test(slug)) {
+      prefs.vkChannel = slug;
+      if ($('vkInput').value !== slug) $('vkInput').value = slug;
+    } else prefs.vkChannel = raw;
+    sanitizePrefs(); savePrefs(); ensureAudio();
+    ChatKit.setProxyBases(chatProxyBases());
+    if (!raw) { setConnStatus('vk', 'error', 'Впиши ник канала VK Видео Live или ссылку live.vkvideo.ru/ник'); return; }
+    vk.connect(raw);
   }
   function sendTest(inputEl) {
     const inp = inputEl && inputEl.value !== undefined ? inputEl : $('testInput');
@@ -1975,6 +1996,7 @@
     $('channelInput').value = prefs.channel;
     if ($('ytInput')) $('ytInput').value = prefs.ytChannel;
     if ($('kickInput')) $('kickInput').value = prefs.kickChannel;
+    if ($('vkInput')) $('vkInput').value = prefs.vkChannel;
     if ($('neonTitleInput')) $('neonTitleInput').value = prefs.neonTitle;
     neonName = prefs.neonTitle;
     $('girlNameInput').value = prefs.girlName;
@@ -2104,6 +2126,12 @@
   $('kickInput').addEventListener('keydown', function (e) { if (e.key === 'Enter') doConnectKick(); });
   $('kickInput').addEventListener('input', function (e) { prefs.kickChannel = e.target.value.trim().slice(0, 80); savePrefs(); });
   $('kickInput').addEventListener('change', function () { sanitizePrefs(); savePrefs(); syncPrefsUI(); });
+  /* --- чат VK Видео Live --- */
+  $('vkConnectBtn').addEventListener('click', doConnectVk);
+  $('vkDisconnectBtn').addEventListener('click', function () { vk.disconnect(); });
+  $('vkInput').addEventListener('keydown', function (e) { if (e.key === 'Enter') doConnectVk(); });
+  $('vkInput').addEventListener('input', function (e) { prefs.vkChannel = e.target.value.trim().slice(0, 200); savePrefs(); });
+  $('vkInput').addEventListener('change', function () { sanitizePrefs(); savePrefs(); syncPrefsUI(); });
   /* --- неоновая вывеска: заголовок вводится отдельно от ников каналов --- */
   $('neonTitleInput').addEventListener('input', function (e) { setNeonName(e.target.value); });
   $('neonTitleInput').addEventListener('change', function () { sanitizePrefs(); savePrefs(); syncPrefsUI(); });
@@ -2124,7 +2152,7 @@
   $('girlNameInput').addEventListener('blur', function () { readGirlName(true); });
   $('demoCheck').addEventListener('change', function (e) {
     prefs.demo = e.target.checked; savePrefs();
-    renderChatStatus('twitch'); renderChatStatus('yt'); renderChatStatus('kick');
+    renderChatStatus('twitch'); renderChatStatus('yt'); renderChatStatus('kick'); renderChatStatus('vk');
     if (prefs.demo) demo.nextAt = now + 0.4;
   });
   $('soundCheck').addEventListener('change', function (e) { prefs.sound = e.target.checked; savePrefs(); if (prefs.sound) { ensureAudio(); sfx('done'); } });
@@ -2138,7 +2166,7 @@
   $('stage').addEventListener('pointerdown', ensureAudio);
   document.addEventListener('keydown', ensureAudio, { once: true });
   syncPrefsUI();
-  renderChatStatus('twitch'); renderChatStatus('yt'); renderChatStatus('kick');
+  renderChatStatus('twitch'); renderChatStatus('yt'); renderChatStatus('kick'); renderChatStatus('vk');
 
   /* ---------- масштабирование под окно / OBS ---------- */
   function fit() {
@@ -2187,13 +2215,14 @@
     if (prefs.channel) twitch.connect(prefs.channel);
     if (prefs.ytChannel) youtube.connect(prefs.ytChannel);
     if (prefs.kickChannel) kick.connect(prefs.kickChannel);
+    if (prefs.vkChannel) vk.connect(prefs.vkChannel);
   }
 
   requestAnimationFrame(frame);
 
   // для отладки и автотестов
   window.__chaevnya = {
-    onChat: onChat, prefs: prefs, twitch: twitch, youtube: youtube, kick: kick, chatState: chatState, girl: girl, savePrefs: savePrefs, applySkin: applySkin, syncPrefsUI: syncPrefsUI, setNeonName: setNeonName,
+    onChat: onChat, prefs: prefs, twitch: twitch, youtube: youtube, kick: kick, vk: vk, chatState: chatState, girl: girl, savePrefs: savePrefs, applySkin: applySkin, syncPrefsUI: syncPrefsUI, setNeonName: setNeonName,
     get state() { return state; }, get view() { return v; }, get phase() { return phase; }, get now() { return now; },
     get roundNo() { return roundNo; }, get scores() { return scores; }, get particles() { return particles; },
     get airdrop() { return activeDrop(); }, get drops() { return drops; }, get dropsPlanned() { return dropsPlanned; }, get dropsArmed() { return dropsArmed; },

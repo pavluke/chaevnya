@@ -1,4 +1,4 @@
-/* Чтение чатов Twitch (анонимный IRC через WebSocket), YouTube Live и Kick + данные для демо-чата */
+/* Чтение чатов Twitch (анонимный IRC через WebSocket), YouTube Live, Kick и VK Видео Live + данные для демо-чата */
 (function () {
   'use strict';
 
@@ -228,9 +228,9 @@
     }
   }
 
-  /* ---------- прокси для YouTube (Cloudflare Pages / Worker) ---------- */
-  // Страница с GitHub Pages не может напрямую обратиться к YouTube из-за CORS, поэтому
-  // запросы идут через маленький прокси (worker/index.js). Основной адрес — тот же сайт
+  /* ---------- прокси для YouTube и VK Видео Live (Cloudflare Pages / Worker) ---------- */
+  // Страница с GitHub Pages не может напрямую обратиться к YouTube и VK Видео Live из-за CORS,
+  // поэтому запросы идут через маленький прокси (worker/index.js). Основной адрес — тот же сайт
   // на Cloudflare Pages, запасной — отдельный Worker; свой адрес можно задать через ?proxy=…
   const DEFAULT_PROXY_BASES = [
     'https://chaevnya.pages.dev/api',
@@ -269,7 +269,7 @@
   function proxyJson(path, opt) {
     let i = 0, lastErr = null;
     function attempt() {
-      if (i >= proxyBases.length) return Promise.reject(lastErr || new Error('Сервер для чата YouTube недоступен'));
+      if (i >= proxyBases.length) return Promise.reject(lastErr || new Error('Сервер для чтения чата недоступен'));
       const base = proxyBases[i++];
       return fetchTimeout(base + path, opt, 12000).then(function (res) {
         return res.text().then(function (txt) {
@@ -287,7 +287,7 @@
           return data;
         });
       }, function () {
-        lastErr = new Error('Сервер для чата YouTube недоступен. Проверь интернет');
+        lastErr = new Error('Сервер для чтения чата недоступен. Проверь интернет');
         return attempt();
       });
     }
@@ -654,15 +654,203 @@
     }
   }
 
+  /* ---------- VK Видео Live (vkvideo.ru / live.vkvideo.ru; раньше VK Play Live) ----------
+   * Без ключей и входа: прокси сайта (worker/index.js) читает публичный чат канала
+   * через api.live.vkvideo.ru — браузер напрямую не может из-за CORS.
+   * Ник канала — из ссылки live.vkvideo.ru/ник, vkplay.live/ник, vkvideo.ru/ник или просто ник. */
+  function cleanVk(v) {
+    return String(v == null ? '' : v).trim()
+      .replace(/^https?:\/\/(www\.|m\.)?(live\.vkvideo\.ru|vkplay\.live|vkvideo\.ru|vk\.com)\//i, '')
+      .replace(/^(www\.|m\.)?(live\.vkvideo\.ru|vkplay\.live|vkvideo\.ru)\//i, '')
+      .replace(/[?#].*$/, '')
+      .split('/')[0]
+      .replace(/^@/, '')
+      .trim().toLowerCase();
+  }
+
+  class VKChat {
+    constructor(handlers) {
+      this.onMessage = handlers.onMessage || function () {};
+      this.onStatus = handlers.onStatus || function () {};
+      this.onActivity = handlers.onActivity || function () {};
+      this.status = 'disconnected';
+      this.manualClose = false;
+      this.slug = '';
+      this.nick = '';
+      this.live = false;
+      this.runId = 0;
+      this.timer = null;
+      this.retry = 0;
+      this.pollMs = 2500;
+      this.seen = new Set(); this.seenOrder = [];
+      this.msgCount = 0; this.lastMsgAt = 0; this.connectedAt = 0;
+    }
+
+    _setStatus(status, info) {
+      this.status = status;
+      this.onStatus(status, info || '');
+    }
+    _clearTimer() { if (this.timer) { clearTimeout(this.timer); this.timer = null; } }
+    _schedule(run, ms) {
+      this._clearTimer();
+      const self = this;
+      this.timer = setTimeout(function () {
+        self.timer = null;
+        if (run !== self.runId || self.manualClose) return;
+        self._poll(run);
+      }, Math.max(200, ms));
+    }
+    _fail(run, msg) {
+      if (run !== this.runId || this.manualClose) return;
+      this._clearTimer();
+      this.manualClose = true;
+      this._setStatus('error', msg || 'Ошибка чата VK');
+    }
+    _remember(id) {
+      if (!id || this.seen.has(id)) return;
+      this.seen.add(id); this.seenOrder.push(id);
+      if (this.seenOrder.length > 3000) {
+        for (let i = 0; i < 1500; i++) this.seen.delete(this.seenOrder[i]);
+        this.seenOrder = this.seenOrder.slice(1500);
+      }
+    }
+    _connectedInfo() { return 'VK: ' + (this.nick || this.slug) + (this.live ? '' : ' (не в эфире)'); }
+
+    connect(channel) {
+      const raw = String(channel == null ? '' : channel).trim();
+      if (!raw) { this._setStatus('error', 'Впиши ник канала VK Видео Live или ссылку live.vkvideo.ru/ник'); return false; }
+      const slug = cleanVk(raw);
+      if (!slug || !/^[a-z0-9_.-]{3,60}$/.test(slug)) {
+        this._setStatus('error', 'Ник канала VK — латиница, цифры, «_», «-» и «.», от 3 до 60 символов');
+        return false;
+      }
+      this.disconnect(true);
+      this.manualClose = false;
+      this.slug = slug;
+      this.nick = '';
+      this.live = false;
+      this.retry = 0;
+      const run = ++this.runId;
+      this._open(run);
+      return true;
+    }
+
+    _open(run) {
+      const self = this;
+      this._setStatus('connecting', 'Ищу канал VK «' + this.slug + '»…');
+      proxyJson('/vk/resolve?input=' + encodeURIComponent(this.slug), { method: 'GET', cache: 'no-store' }).then(function (j) {
+        if (run !== self.runId || self.manualClose) return;
+        if (!j || !j.channel) { self._fail(run, (j && j.error) || 'Канал VK «' + self.slug + '» не найден'); return; }
+        if (j.hasChat === false) { self._fail(run, 'У канала VK «' + (j.nick || self.slug) + '» нет чата'); return; }
+        self.slug = j.channel;
+        self.nick = j.nick || j.channel;
+        self.live = !!j.live;
+        self.seen = new Set(); self.seenOrder = [];
+        self.msgCount = 0; self.lastMsgAt = 0;
+        self._setStatus('connecting', 'Подключаюсь к чату VK «' + self.slug + '»…');
+        self._firstPoll(run);
+      }).catch(function (err) {
+        if (run !== self.runId || self.manualClose) return;
+        self._fail(run, (err && err.message) || 'Не удалось подключиться к VK Видео Live');
+      });
+    }
+
+    _getMessages(run) {
+      const self = this;
+      return proxyJson('/vk/chat?channel=' + encodeURIComponent(this.slug), { method: 'GET', cache: 'no-store' }).then(function (j) {
+        if (run !== self.runId) return null;
+        return j;
+      });
+    }
+
+    _list(j) { return (j && Array.isArray(j.messages)) ? j.messages : []; }
+
+    // Первая порция — история до подключения: запоминаем id и не показываем её в игре
+    _firstPoll(run) {
+      const self = this;
+      this._getMessages(run).then(function (j) {
+        if (run !== self.runId || self.manualClose || j === null) return;
+        for (const m of self._list(j)) if (m && m.id != null) self._remember(String(m.id));
+        self.retry = 0; self.connectedAt = Date.now();
+        self._setStatus('connected', self._connectedInfo());
+        self._schedule(run, self.pollMs);
+      }).catch(function () {
+        if (run !== self.runId || self.manualClose) return;
+        self.retry++;
+        if (self.retry > 5) { self._fail(run, 'Не удалось прочитать чат VK «' + self.slug + '»'); return; }
+        self._setStatus('connecting', 'Жду ответа от чата VK…');
+        self.timer = setTimeout(function () {
+          self.timer = null;
+          if (run !== self.runId || self.manualClose) return;
+          self._firstPoll(run);
+        }, Math.min(1500 * self.retry, 6000));
+      });
+    }
+
+    _poll(run) {
+      const self = this;
+      this._getMessages(run).then(function (j) {
+        if (run !== self.runId || self.manualClose || j === null) return;
+        const list = self._list(j);
+        const fresh = [];
+        for (const m of list) {
+          if (!m || m.id == null) continue;
+          const id = String(m.id);
+          if (self.seen.has(id)) continue;
+          self._remember(id);
+          const text = String(m.text == null ? '' : m.text).replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim();
+          if (!text) continue;
+          fresh.push({ m: m, id: id, text: text });
+        }
+        // в ответе новые сообщения идут первыми — отправляем их в хронологическом порядке
+        for (let k = fresh.length - 1; k >= 0; k--) {
+          const m = fresh[k].m;
+          const nick = String(m.nick || 'зритель').replace(/\s+/g, ' ').trim().slice(0, 40) || 'зритель';
+          const login = nick.toLowerCase();
+          self.msgCount++; self.lastMsgAt = Date.now();
+          self.onActivity(self.msgCount);
+          self.onMessage({
+            login: 'vk:' + login,
+            display: nick,
+            color: fallbackColor(login),
+            text: fresh[k].text.slice(0, 500),
+            id: fresh[k].id,
+            platform: 'vk',
+          });
+        }
+        self.retry = 0;
+        if (self.status !== 'connected') { self.connectedAt = Date.now(); self._setStatus('connected', self._connectedInfo()); }
+        self._schedule(run, self.pollMs);
+      }).catch(function () {
+        if (run !== self.runId || self.manualClose) return;
+        self.retry++;
+        if (self.retry > 6) { self._fail(run, 'Связь с чатом VK потеряна'); return; }
+        self._setStatus('connecting', 'Связь с чатом VK потеряна, переподключаюсь…');
+        self._schedule(run, Math.min(2000 * self.retry, 8000));
+      });
+    }
+
+    disconnect(silent) {
+      this.manualClose = true;
+      this._clearTimer();
+      this.runId++;
+      this.seen = new Set(); this.seenOrder = [];
+      this.nick = ''; this.live = false; this.msgCount = 0; this.lastMsgAt = 0;
+      if (!silent) this._setStatus('disconnected', '');
+    }
+  }
+
   window.ChatKit = {
     TwitchChat: TwitchChat,
     YouTubeChat: YouTubeChat,
     KickChat: KickChat,
+    VKChat: VKChat,
     DEMO_USERS: DEMO_USERS,
     DEMO_CHATTER: DEMO_CHATTER,
     fallbackColor: fallbackColor,
     cleanChannel: cleanChannel,
     cleanKick: cleanKick,
+    cleanVk: cleanVk,
     setProxyBases: setProxyBases,
     DEFAULT_PROXY_BASES: DEFAULT_PROXY_BASES,
   };
