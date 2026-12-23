@@ -61,14 +61,23 @@
               <div id="connStatus" class="set-status">Демо-режим</div>
             </div>
 
-            <div class="chat-src">
+            <div class="chat-src" id="ytSrc">
               <div class="chat-src-head"><span class="chat-tag yt">YouTube</span></div>
+              <div class="yt-modes" id="ytModes" role="group" aria-label="Режим чтения чата YouTube">
+                <button type="button" class="mode-btn" data-ytmode="official">Официальный (API-ключ)</button>
+                <button type="button" class="mode-btn" data-ytmode="unofficial">Неофициальный (без ключа)</button>
+              </div>
+              <div class="set-btns yt-key-row" id="ytKeyRow">
+                <input id="ytKeyInput" type="text" placeholder="API-ключ YouTube Data API v3 (AIza…)" autocomplete="off" spellcheck="false" maxlength="200">
+              </div>
               <div class="set-btns">
                 <input id="ytInput" type="text" placeholder="ссылка на эфир или @ник" autocomplete="off" spellcheck="false" maxlength="200">
                 <button id="ytConnectBtn" class="btn">Вкл</button>
                 <button id="ytDisconnectBtn" class="btn ghost">Откл.</button>
               </div>
               <div id="ytStatus" class="set-status">Не подключено</div>
+              <div id="ytOfficialHint" class="yt-info hidden">Официальный режим читает чат через <b>YouTube Data API v3</b> по твоему бесплатному ключу из Google Cloud Console (в проекте должна быть включена <b>YouTube Data API v3</b>). Квота — <b>10 000 единиц в сутки</b>: поиск эфира при подключении стоит 100 единиц, а опрос чата — 5 единиц раз в ~5 секунд, так что чтения хватает примерно на <b>2,5–3 часа в день</b>. Квота сбрасывается в полночь по времени Pacific. Ключ хранится только в этом браузере.</div>
+              <div id="ytWarn" class="yt-warn"><span class="ic">⚠</span>Неофициальный режим читает публичную страницу чата YouTube без API-ключа и без расхода квоты. Он использует недокументированные адреса YouTube, поэтому может перестать работать после изменений на стороне YouTube — в этом случае переключитесь на официальный режим с бесплатным API-ключом.</div>
             </div>
 
             <div class="chat-src">
@@ -96,7 +105,7 @@
               <label class="set-check"><input id="soundCheck" type="checkbox"> Звук</label>
               <label class="set-check"><input id="feedCheck" type="checkbox"> Лента чата</label>
             </div>
-            <div class="set-hint">Можно включить несколько чатов сразу — сообщения из Twitch, YouTube, Kick и VK Видео Live попадают в игру вместе, у каждого чата своя строка состояния. <b>Twitch</b> — ник канала или ссылка на канал. <b>YouTube</b> — ссылка на свою трансляцию (watch, live, youtu.be) или @ник канала: найдётся текущий прямой эфир; вход и ключи не нужны, чат читает небольшой прокси сайта. <b>Kick</b> — ник канала или ссылка kick.com/ник; новые сообщения подтягиваются раз в несколько секунд. <b>VK</b> — ник канала VK Видео Live (vkvideo.ru, live.vkvideo.ru, vkplay.live) или ссылка на канал; вход и ключи тоже не нужны, чат читает прокси сайта. Когда хотя бы один чат подключён, демо-чат выключается сам; если связь потеряна и других чатов нет — демо-боты возвращаются.</div>
+            <div class="set-hint">Можно включить несколько чатов сразу — сообщения из Twitch, YouTube, Kick и VK Видео Live попадают в игру вместе, у каждого чата своя строка состояния. <b>Twitch</b> — ник канала или ссылка на канал. <b>YouTube</b> — ссылка на свою трансляцию (watch, live, youtu.be) или @ник канала: найдётся текущий прямой эфир. Можно без ключа (неофициальный режим, чат читает прокси сайта) или по бесплатному API-ключу (официальный режим, YouTube Data API v3). <b>Kick</b> — ник канала или ссылка kick.com/ник; новые сообщения подтягиваются раз в несколько секунд. <b>VK</b> — ник канала VK Видео Live (vkvideo.ru, live.vkvideo.ru, vkplay.live) или ссылка на канал; вход и ключи тоже не нужны, чат читает прокси сайта. Когда хотя бы один чат подключён, демо-чат выключается сам; если связь потеряна и других чатов нет — демо-боты возвращаются.</div>
           </div>
 
           <div class="set-card">

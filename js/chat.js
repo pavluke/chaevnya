@@ -294,7 +294,90 @@
     return attempt();
   }
 
-  /* ---------- YouTube Live (без ключей: прокси находит трансляцию и отдаёт чат) ---------- */
+  /* ---------- YouTube Data API v3 (официальный режим: браузер ходит в Google напрямую по API-ключу) ---------- */
+  // Google отдаёт CORS для любых источников (включая file://), поэтому официальный режим обходится без прокси.
+  // Понимает ссылки на трансляцию (watch, live, youtu.be, shorts), /channel/UC…, @ник, /c/ник, /user/ник и просто ник.
+  function ytParseInput(raw) {
+    const s = String(raw == null ? '' : raw).trim();
+    if (!s) return { kind: '', value: '' };
+    let m = s.match(/(?:youtu\.be\/|\/live\/|\/shorts\/|\/embed\/|\/v\/)([A-Za-z0-9_-]{11})(?:[?&#/]|$)/i);
+    if (!m) m = s.match(/[?&]v=([A-Za-z0-9_-]{11})(?:[&#/]|$)/i);
+    if (m && /youtu/i.test(s)) return { kind: 'video', value: m[1] };
+    m = s.match(/(?:\/channel\/|^)(UC[A-Za-z0-9_-]{22})(?:[?&#/]|$)/);
+    if (m) return { kind: 'channel', value: m[1] };
+    m = s.match(/(?:youtube\.com\/|^)@([^/?#\s]+)/i);
+    if (m) return { kind: 'handle', value: m[1] };
+    m = s.match(/youtube\.com\/(?:user|c)\/([^/?#\s]+)/i);
+    if (m) {
+      let v = m[1];
+      try { v = decodeURIComponent(v); } catch (e) { /* ignore */ }
+      return { kind: 'name', value: v };
+    }
+    if (/^[A-Za-z0-9_.-]{2,60}$/.test(s)) return { kind: 'handle', value: s.replace(/^@/, '') };
+    return { kind: '', value: '' };
+  }
+
+  function ytErr(kind, msg) { const e = new Error(msg); e.kind = kind; return e; }
+
+  // Превращаем ответ-ошибку Google в понятную русскую подсказку и метку kind
+  function ytApiErrorInfo(status, data) {
+    const e = (data && data.error) || {};
+    const errs = Array.isArray(e.errors) ? e.errors : [];
+    const details = Array.isArray(e.details) ? e.details : [];
+    const reasons = errs.map(function (x) { return x && x.reason; })
+      .concat(details.map(function (d) { return d && d.reason; }))
+      .filter(Boolean);
+    const msg = String(e.message || '');
+    const raw = JSON.stringify(data || {});
+    function has(r) { return reasons.indexOf(r) >= 0 || new RegExp('"' + r + '"').test(raw); }
+    if (has('API_KEY_INVALID') || has('keyInvalid') || /API key not valid/i.test(msg)) {
+      return ytErr('key', 'API-ключ YouTube не подошёл. Проверь ключ и что в проекте Google Cloud включён YouTube Data API v3.');
+    }
+    if (has('SERVICE_DISABLED') || has('accessNotConfigured')) {
+      return ytErr('key', 'В проекте Google Cloud не включён YouTube Data API v3 — включи его и повтори.');
+    }
+    if (has('ipRefererBlocked') || has('requestsFromRefererBlocked') || has('keyRestricted') || /referer/i.test(msg)) {
+      return ytErr('key', 'Ключ ограничен по сайту или IP. В настройках ключа разреши этот сайт (или сними ограничения) и повтори.');
+    }
+    if (has('quotaExceeded') || has('dailyLimitExceeded') || (status === 403 && /quota/i.test(msg))) {
+      return ytErr('quota', 'Квота YouTube API на сегодня закончилась (10 000 единиц в сутки). Она сбросится в полночь по времени Pacific — или переключись на неофициальный режим без ключа.');
+    }
+    if (has('rateLimitExceeded') || has('userRateLimitExceeded') || status === 429) {
+      return ytErr('rate', 'YouTube API просит сбавить темп: слишком много запросов. Подожди несколько секунд.');
+    }
+    if (has('liveChatEnded') || has('liveChatFinished')) {
+      return ytErr('ended', 'Трансляция на YouTube завершилась');
+    }
+    if (has('liveChatNotFound') || has('liveChatDisabled') || has('liveChatPermanentFailure')) {
+      return ytErr('ended', 'Чат YouTube недоступен: трансляция завершилась или чат отключён');
+    }
+    if (has('videoNotFound') || has('channelNotFound') || has('playlistNotFound') || status === 404) {
+      return ytErr('notfound', 'Трансляция или канал на YouTube не найдены');
+    }
+    return ytErr('other', 'Ошибка YouTube API' + (status ? ' (' + status + ')' : '') + (msg ? ': ' + msg.slice(0, 120) : ''));
+  }
+
+  function ytApiGet(path, params, key) {
+    const url = new URL('https://www.googleapis.com/youtube/v3/' + path);
+    Object.keys(params || {}).forEach(function (k) {
+      const v = params[k];
+      if (v !== undefined && v !== null && v !== '') url.searchParams.set(k, v);
+    });
+    url.searchParams.set('key', key);
+    return fetchTimeout(url.toString(), { method: 'GET', cache: 'no-store' }, 12000).then(function (res) {
+      return res.text().then(function (txt) {
+        let data = null;
+        try { data = JSON.parse(txt); } catch (e) { data = null; }
+        if (!res.ok) throw ytApiErrorInfo(res.status, data);
+        if (!data) throw ytErr('other', 'YouTube API вернул не JSON');
+        return data;
+      });
+    }, function () {
+      throw ytErr('net', 'Нет связи с YouTube API. Проверь интернет');
+    });
+  }
+
+  /* ---------- YouTube Live (неофициальный режим без ключей: прокси находит трансляцию и отдаёт чат; официальный — через Data API v3) ---------- */
   class YouTubeChat {
     constructor(handlers) {
       this.onMessage = handlers.onMessage || function () {};
@@ -308,6 +391,8 @@
       this.retry = 0;
       this.videoId = ''; this.title = ''; this.channelName = '';
       this.key = ''; this.clientVersion = ''; this.continuation = '';
+      this.mode = 'unofficial'; this.apiKey = '';
+      this.liveChatId = ''; this.pageToken = ''; this.historySkipped = false;
       this.seen = new Set(); this.seenOrder = [];
       this.pollMs = 5000;
       this.msgCount = 0; this.lastMsgAt = 0; this.connectedAt = 0;
@@ -342,13 +427,23 @@
         this.seenOrder = this.seenOrder.slice(1500);
       }
     }
-    _connectedInfo() { return 'YouTube: ' + (this.title || this.channelName || this.videoId || 'эфир'); }
+    _connectedInfo() { return 'YouTube' + (this.mode === 'official' ? ' (API)' : '') + ': ' + (this.title || this.channelName || this.videoId || 'эфир'); }
 
-    connect(input) {
+    // options: { mode: 'official' | 'unofficial', apiKey: '…' }
+    connect(input, options) {
+      const opts = options || {};
+      const mode = opts.mode === 'official' ? 'official' : 'unofficial';
+      const apiKey = String(opts.apiKey == null ? '' : opts.apiKey).trim().slice(0, 200);
       const raw = String(input == null ? '' : input).trim().slice(0, 200);
       if (!raw) { this._setStatus('error', 'Вставь ссылку на трансляцию YouTube или @ник канала'); return false; }
+      if (mode === 'official' && !apiKey) {
+        this._setStatus('error', 'Впиши API-ключ YouTube Data API v3 (или переключись на неофициальный режим без ключа)');
+        return false;
+      }
       this.disconnect(true);
       this.manualClose = false;
+      this.mode = mode;
+      this.apiKey = apiKey;
       this.input = raw;
       this.retry = 0;
       const run = ++this.runId;
@@ -357,6 +452,11 @@
     }
 
     _open(run) {
+      if (this.mode === 'official') { this._openOfficial(run); return; }
+      this._openUnofficial(run);
+    }
+
+    _openUnofficial(run) {
       const self = this;
       this._setStatus('connecting', 'Ищу трансляцию на YouTube…');
       proxyJson('/yt/resolve?input=' + encodeURIComponent(this.input), { method: 'GET', cache: 'no-store' }).then(function (j) {
@@ -409,7 +509,149 @@
       });
     }
 
+    /* ----- официальный режим: YouTube Data API v3 ----- */
+    // Поиск эфира: ссылка на видео → videos.list (1 единица); канал → channels.list (1) + search.list (100) + videos.list (1).
+    // Дальше чат читается через liveChat/messages (5 единиц за опрос, обычно раз в 5 секунд).
+    _openOfficial(run) {
+      const self = this, key = this.apiKey;
+      const parsed = ytParseInput(this.input);
+      this._setStatus('connecting', 'Ищу трансляцию на YouTube (официальный API)…');
+      function finish(j) {
+        if (run !== self.runId || self.manualClose) return;
+        self.videoId = j.videoId || ''; self.title = j.title || ''; self.channelName = j.channel || '';
+        self.liveChatId = j.liveChatId || ''; self.pageToken = ''; self.historySkipped = false;
+        self.seen = new Set(); self.seenOrder = [];
+        self.msgCount = 0; self.lastMsgAt = 0;
+        self._setStatus('connecting', 'Подключаюсь к чату YouTube…');
+        self._firstPollOfficial(run);
+      }
+      function fail(err) {
+        if (run !== self.runId || self.manualClose) return;
+        self._fail(run, (err && err.message) || 'Не удалось найти трансляцию на YouTube');
+      }
+      if (!parsed.kind) {
+        fail(ytErr('notfound', 'Не понял ссылку или ник YouTube. Вставь ссылку на трансляцию, @ник или ник канала'));
+        return;
+      }
+      function fromVideo(videoId) {
+        return ytApiGet('videos', { part: 'snippet,liveStreamingDetails', id: videoId }, key).then(function (j) {
+          const it = j && j.items && j.items[0];
+          if (!it) throw ytErr('notfound', 'Видео на YouTube не найдено — проверь ссылку');
+          const sn = it.snippet || {};
+          const chatId = it.liveStreamingDetails && it.liveStreamingDetails.activeLiveChatId;
+          if (sn.liveBroadcastContent !== 'live' || !chatId) {
+            throw ytErr('notfound', 'Это видео сейчас не в прямом эфире (или чат у него отключён)');
+          }
+          finish({ videoId: it.id, title: sn.title || '', channel: sn.channelTitle || '', liveChatId: chatId });
+        });
+      }
+      function firstChannelId(j) {
+        const it = j && j.items && j.items[0];
+        return (it && it.id) || null;
+      }
+      function findChannelId() {
+        if (parsed.kind === 'channel') return Promise.resolve(parsed.value);
+        const v = parsed.value;
+        function soft(p) {
+          return p.catch(function (err) {
+            if (err && (err.kind === 'key' || err.kind === 'quota' || err.kind === 'rate')) throw err;
+            return null;
+          });
+        }
+        return soft(ytApiGet('channels', { part: 'id', forHandle: '@' + v }, key).then(firstChannelId))
+          .then(function (id) { return id || soft(ytApiGet('channels', { part: 'id', forUsername: v }, key).then(firstChannelId)); })
+          .then(function (id) {
+            if (id || parsed.kind !== 'name') return id;
+            return ytApiGet('search', { part: 'snippet', type: 'channel', q: v, maxResults: 1 }, key).then(function (j) {
+              const it = j && j.items && j.items[0];
+              return (it && it.snippet && it.snippet.channelId) || (it && it.id && it.id.channelId) || null;
+            });
+          });
+      }
+      if (parsed.kind === 'video') { fromVideo(parsed.value).catch(fail); return; }
+      findChannelId().then(function (channelId) {
+        if (run !== self.runId || self.manualClose) return;
+        if (!channelId) throw ytErr('notfound', 'Канал YouTube «' + parsed.value + '» не найден — проверь ник или ссылку');
+        self._setStatus('connecting', 'Ищу прямой эфир на канале…');
+        return ytApiGet('search', { part: 'snippet', channelId: channelId, eventType: 'live', type: 'video', maxResults: 5 }, key).then(function (j) {
+          const items = (j && j.items) || [];
+          const live = items.filter(function (it) { return it && it.id && it.id.videoId; })[0];
+          if (!live) throw ytErr('notfound', 'На канале «' + parsed.value + '» сейчас нет прямого эфира');
+          return fromVideo(live.id.videoId);
+        });
+      }).catch(fail);
+    }
+
+    _apiChat() {
+      return ytApiGet('liveChat/messages', {
+        liveChatId: this.liveChatId,
+        part: 'snippet,authorDetails',
+        maxResults: 200,
+        pageToken: this.pageToken || '',
+      }, this.apiKey);
+    }
+    _apiPollMs(j) {
+      const ms = Number(j && j.pollingIntervalMillis) || 5000;
+      return Math.min(10000, Math.max(2000, ms));
+    }
+    _firstPollOfficial(run) { this._pollOfficial(run); }
+    _pollOfficial(run) {
+      const self = this;
+      this._apiChat().then(function (j) {
+        if (run !== self.runId || self.manualClose) return;
+        const first = !self.historySkipped;
+        self.historySkipped = true;
+        const items = (j && j.items) || [];
+        for (const it of items) {
+          if (!it || !it.id) continue;
+          if (first || self.seen.has(it.id)) { self._remember(it.id); continue; }
+          self._remember(it.id);
+          self._deliverOfficial(it);
+        }
+        self.pageToken = (j && j.nextPageToken) || self.pageToken || '';
+        self.pollMs = self._apiPollMs(j);
+        self.retry = 0;
+        if (self.status !== 'connected') { self.connectedAt = Date.now(); self._setStatus('connected', self._connectedInfo()); }
+        self._schedule(run, self.pollMs);
+      }).catch(function (err) { self._officialError(run, err); });
+    }
+    _deliverOfficial(it) {
+      const sn = it.snippet || {}, ad = it.authorDetails || {};
+      const raw = sn.displayMessage || (sn.textMessageDetails && sn.textMessageDetails.messageText) || '';
+      const text = String(raw).replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim();
+      if (!text) return;
+      const nick = String(ad.displayName || 'зритель').slice(0, 40);
+      const seed = ad.channelId || nick;
+      const uid = String(seed).toLowerCase();
+      this.msgCount++; this.lastMsgAt = Date.now();
+      this.onActivity(this.msgCount);
+      this.onMessage({
+        login: 'yt:' + uid,
+        display: nick,
+        color: fallbackColor(seed),
+        text: text.slice(0, 500),
+        id: it.id,
+        platform: 'yt',
+      });
+    }
+    _officialError(run, err) {
+      if (run !== this.runId || this.manualClose) return;
+      const kind = err && err.kind;
+      // квота, ключ, конец эфира — повторять бессмысленно, показываем понятную причину и останавливаемся
+      if (kind === 'quota' || kind === 'key' || kind === 'ended' || kind === 'notfound') {
+        this._fail(run, (err && err.message) || 'Ошибка чата YouTube'); return;
+      }
+      this.retry++;
+      if (this.retry > 6) {
+        this._fail(run, kind === 'rate' ? ((err && err.message) || 'Слишком много запросов к YouTube API') : 'Связь с чатом YouTube потеряна');
+        return;
+      }
+      this._setStatus('connecting', kind === 'rate' && err && err.message ? err.message : 'Связь с чатом YouTube потеряна, переподключаюсь…');
+      this._schedule(run, Math.min(2000 * this.retry, 8000));
+    }
+
     _poll(run) {
+      if (this.mode === 'official') { this._pollOfficial(run); return; }
       const self = this;
       this._post(run).then(function (j) {
         if (run !== self.runId || self.manualClose) return;
@@ -452,6 +694,7 @@
       this.runId++;
       this.seen = new Set(); this.seenOrder = [];
       this.continuation = ''; this.msgCount = 0; this.lastMsgAt = 0;
+      this.liveChatId = ''; this.pageToken = ''; this.historySkipped = false; this.apiKey = '';
       if (!silent) this._setStatus('disconnected', '');
     }
   }
@@ -851,6 +1094,7 @@
     cleanChannel: cleanChannel,
     cleanKick: cleanKick,
     cleanVk: cleanVk,
+    ytParseInput: ytParseInput,
     setProxyBases: setProxyBases,
     DEFAULT_PROXY_BASES: DEFAULT_PROXY_BASES,
   };

@@ -301,6 +301,29 @@ body { font-family: 'Pixelify Sans', 'Courier New', monospace; }
 .chat-tag.vk { color: #c2dcff; border-color: #3b7bd6; background: #16284a; }
 .set-hint { color: #9385b3; margin-top: 4px; line-height: 1.35; font-size: 7px; }
 .set-hint b { color: #c9b8e8; font-weight: 700; }
+/* YouTube: переключатель режимов (официальный по API-ключу / неофициальный без ключа) и предупреждение */
+.yt-modes { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; margin: 0 0 4px; }
+.yt-modes .mode-btn {
+  display: flex; align-items: center; justify-content: center; text-align: center;
+  min-height: 22px; padding: 3px 2px; font-size: 6.8px; line-height: 1.25; white-space: normal;
+}
+.yt-modes .mode-btn.on {
+  background: #ffc857; color: #2a1633; border-color: #ffe3a3;
+  box-shadow: 0 0 0 1px rgba(255, 200, 87, 0.28);
+}
+.yt-modes .mode-btn.on:hover { color: #2a1633; border-color: #ffe3a3; }
+.yt-key-row { margin: 0 0 3px; }
+.yt-warn, .yt-info {
+  margin: 4px 0 0; padding: 4px 5px 4px 6px; font-size: 7px; line-height: 1.42; border-radius: 1px;
+}
+.yt-warn {
+  color: #ffe0a3; background: rgba(255, 193, 7, 0.11); border: 1px solid #8a6520; border-left: 3px solid #ffc857;
+}
+.yt-warn .ic { color: #ffc857; font-weight: 700; margin-right: 3px; }
+.yt-info {
+  color: #bccbe8; background: rgba(90, 140, 220, 0.10); border: 1px solid #3d5480; border-left: 3px solid #7fb0ff;
+}
+.yt-info b { color: #e3ecff; font-weight: 700; }
 .neon-prev { color: #ffe1ee; font-weight: 700; text-shadow: 0 0 3px #ff4f9a, 0 0 7px #ff2f8a; }
 /* облачко в координатах сцены: низ облачка на уровне макушки героини */
 .bubble { bottom: 138px; }

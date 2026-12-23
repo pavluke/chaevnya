@@ -82,7 +82,7 @@
 
   // Настройки сохраняются в localStorage (ключ chaevnya.prefs). Таблица игроков не сохраняется.
   const DEFAULTS = {
-    channel: '', ytChannel: '', kickChannel: '', vkChannel: '', neonTitle: '', chatProxy: '',
+    channel: '', ytChannel: '', ytMode: 'unofficial', ytApiKey: '', kickChannel: '', vkChannel: '', neonTitle: '', chatProxy: '',
     girlName: 'Тяпа', demo: true, sound: true, feed: true,
     boilSec: 90, brewSec: 55, presentSec: 9,
     zoneMode: 'wall', zoneSec: 240,
@@ -109,6 +109,8 @@
   try { Object.assign(prefs, JSON.parse(localStorage.getItem('chaevnya.prefs') || '{}')); } catch (e) { /* ignore */ }
   if (params.has('channel')) prefs.channel = params.get('channel');
   if (params.has('yt')) prefs.ytChannel = params.get('yt');
+  if (params.has('ytmode')) prefs.ytMode = params.get('ytmode');
+  if (params.has('ytkey')) prefs.ytApiKey = params.get('ytkey');
   if (params.has('kick')) prefs.kickChannel = params.get('kick');
   if (params.has('vk')) prefs.vkChannel = params.get('vk');
   if (params.has('neon')) prefs.neonTitle = params.get('neon');
@@ -143,6 +145,9 @@
     prefs.girlName = String(prefs.girlName == null ? '' : prefs.girlName).replace(/\s+/g, ' ').trim().slice(0, 16) || DEFAULTS.girlName;
     prefs.channel = String(prefs.channel == null ? '' : prefs.channel).trim().slice(0, 30);
     prefs.ytChannel = String(prefs.ytChannel == null ? '' : prefs.ytChannel).trim().slice(0, 200);
+    // режим YouTube: официальный (Data API v3 по ключу) или неофициальный (без ключа, как раньше)
+    prefs.ytMode = String(prefs.ytMode || '').toLowerCase() === 'official' ? 'official' : 'unofficial';
+    prefs.ytApiKey = String(prefs.ytApiKey == null ? '' : prefs.ytApiKey).trim().slice(0, 200);
     prefs.kickChannel = String(prefs.kickChannel == null ? '' : prefs.kickChannel).trim().slice(0, 80);
     prefs.vkChannel = String(prefs.vkChannel == null ? '' : prefs.vkChannel).trim().slice(0, 200);
     // заголовок неоновой вывески — отдельная настройка (раньше на вывеске горел ник канала Twitch)
@@ -1919,10 +1924,12 @@
   }
   function doConnectYt() {
     const v = $('ytInput').value.trim();
-    prefs.ytChannel = v; sanitizePrefs(); savePrefs(); ensureAudio();
+    prefs.ytChannel = v;
+    if ($('ytKeyInput')) prefs.ytApiKey = $('ytKeyInput').value.trim().slice(0, 200);
+    sanitizePrefs(); savePrefs(); ensureAudio();
     ChatKit.setProxyBases(chatProxyBases());
-    if (!v) { setConnStatus('yt', 'error', 'Вставь ссылку на трансляцию YouTube или @ник канала'); return; }
-    youtube.connect(v);
+    // пустой ввод и пустой ключ в официальном режиме проверит сам YouTubeChat и покажет подсказку в строке статуса
+    youtube.connect(v, { mode: prefs.ytMode, apiKey: prefs.ytApiKey });
   }
   function doConnectKick() {
     const raw = $('kickInput').value.trim();
@@ -1995,6 +2002,11 @@
   function syncPrefsUI() {
     $('channelInput').value = prefs.channel;
     if ($('ytInput')) $('ytInput').value = prefs.ytChannel;
+    if ($('ytKeyInput')) $('ytKeyInput').value = prefs.ytApiKey;
+    document.querySelectorAll('#ytModes .mode-btn').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-ytmode') === prefs.ytMode); });
+    if ($('ytKeyRow')) $('ytKeyRow').classList.toggle('hidden', prefs.ytMode !== 'official');
+    if ($('ytOfficialHint')) $('ytOfficialHint').classList.toggle('hidden', prefs.ytMode !== 'official');
+    if ($('ytWarn')) $('ytWarn').classList.toggle('hidden', prefs.ytMode === 'official');
     if ($('kickInput')) $('kickInput').value = prefs.kickChannel;
     if ($('vkInput')) $('vkInput').value = prefs.vkChannel;
     if ($('neonTitleInput')) $('neonTitleInput').value = prefs.neonTitle;
@@ -2120,6 +2132,19 @@
   $('ytInput').addEventListener('keydown', function (e) { if (e.key === 'Enter') doConnectYt(); });
   $('ytInput').addEventListener('input', function (e) { prefs.ytChannel = e.target.value.trim().slice(0, 200); savePrefs(); });
   $('ytInput').addEventListener('change', function () { sanitizePrefs(); savePrefs(); syncPrefsUI(); });
+  // переключатель «Официальный (API-ключ)» / «Неофициальный (без ключа)»
+  document.querySelectorAll('#ytModes .mode-btn').forEach(function (b) {
+    b.addEventListener('click', function () {
+      const next = b.getAttribute('data-ytmode') === 'official' ? 'official' : 'unofficial';
+      const changed = prefs.ytMode !== next;
+      prefs.ytMode = next; sanitizePrefs(); savePrefs(); syncPrefsUI();
+      // если YouTube уже подключался другим способом — закрываем старое подключение, чтобы не смешивать режимы
+      if (changed && chatState.yt.status !== 'disconnected') youtube.disconnect();
+    });
+  });
+  $('ytKeyInput').addEventListener('input', function (e) { prefs.ytApiKey = e.target.value.trim().slice(0, 200); savePrefs(); });
+  $('ytKeyInput').addEventListener('change', function () { sanitizePrefs(); savePrefs(); syncPrefsUI(); });
+  $('ytKeyInput').addEventListener('keydown', function (e) { if (e.key === 'Enter') doConnectYt(); });
   /* --- чат Kick --- */
   $('kickConnectBtn').addEventListener('click', doConnectKick);
   $('kickDisconnectBtn').addEventListener('click', function () { kick.disconnect(); });
@@ -2213,7 +2238,7 @@
 
   if (params.get('connect') !== '0') {
     if (prefs.channel) twitch.connect(prefs.channel);
-    if (prefs.ytChannel) youtube.connect(prefs.ytChannel);
+    if (prefs.ytChannel) youtube.connect(prefs.ytChannel, { mode: prefs.ytMode, apiKey: prefs.ytApiKey });
     if (prefs.kickChannel) kick.connect(prefs.kickChannel);
     if (prefs.vkChannel) vk.connect(prefs.vkChannel);
   }
